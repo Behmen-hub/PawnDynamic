@@ -326,6 +326,12 @@ local function MakeWeaponNote(chosenSlot, replacedName, movedToOffName)
     return ("(%s)"):format(handLabel)
 end
 
+local function IsUnscoreableZero(worn, wornVal)
+    return worn ~= nil and (wornVal or 0) <= 0
+        and ((worn.unread and #worn.unread > 0) or worn.hasProcOrUse)
+        and true or false
+end
+
 local function EvaluateItem(link, scale, slotHint)
     local info = ns.Parser:Get(link)
     if not info then
@@ -352,8 +358,8 @@ local function EvaluateItem(link, scale, slotHint)
     local replacedItems = {}
 
     if slots then
-        local weakestWorn
-        local weakestVal
+        local weakestWorn, weakestVal
+        local weakestBlindWorn, weakestBlindVal, weakestBlindSlot
         for _, slotID in ipairs(slots) do
             local worn, loading = EquippedInfo(slotID)
             if loading then
@@ -363,11 +369,24 @@ local function EvaluateItem(link, scale, slotHint)
             if worn then
                 wornVal = ns.Scales:ScoreItem(worn, scale, { replacedItems = { worn } })
             end
-            if not weakestVal or wornVal < weakestVal or (wornVal == weakestVal and not worn) then
+            if IsUnscoreableZero(worn, wornVal) then
+                if not weakestBlindVal or wornVal < weakestBlindVal then
+                    weakestBlindVal = wornVal
+                    weakestBlindSlot = slotID
+                    weakestBlindWorn = worn
+                end
+            elseif not weakestVal or wornVal < weakestVal or (wornVal == weakestVal and not worn) then
                 weakestVal = wornVal
                 chosenSlot = slotID
                 weakestWorn = worn
             end
+        end
+
+        if weakestVal == nil and weakestBlindWorn then
+            weakestVal = weakestBlindVal
+            chosenSlot = weakestBlindSlot
+            weakestWorn = weakestBlindWorn
+            blind = true
         end
 
         baselineScore = weakestVal or 0
@@ -383,13 +402,10 @@ local function EvaluateItem(link, scale, slotHint)
 
         candidateScore = score
         empty = not weakestWorn
-        if #slots > 1 and weakestWorn and weakestWorn.name then
+        if (#slots > 1 or baselineScore <= 0) and weakestWorn and weakestWorn.name then
             replaceNote = ("(" .. L["replaces: %s"] .. ")"):format(weakestWorn.name)
         end
         dominant = StrictlyDominates(info, weakestWorn, scale)
-        blind = weakestWorn and baselineScore <= 0
-            and (loc == "INVTYPE_TRINKET" or loc == "INVTYPE_RELIC" or #weakestWorn.unread > 0 or weakestWorn.hasProcOrUse)
-            or false
 
     elseif loc == "INVTYPE_2HWEAPON" or MAIN_HAND_LOCS[loc] or OFF_HAND_LOCS[loc] then
         local main, mainLoading = EquippedInfo(MAIN_SLOT)
@@ -444,6 +460,8 @@ local function EvaluateItem(link, scale, slotHint)
             usable = usable and MainHandAllowed(info)
             if main and off then
                 replaceNote = ("(" .. L["replaces: %s"] .. ")"):format(main.name .. " + " .. off.name)
+            elseif main and pairMainScore <= 0 and main.name then
+                replaceNote = ("(" .. L["replaces: %s"] .. ")"):format(main.name)
             end
 
         elseif MAIN_HAND_LOCS[loc] then
@@ -647,7 +665,7 @@ local function EvaluateItem(link, scale, slotHint)
         elseif not empty and baselineScore <= 0 then
             verdict.points = points
         end
-        verdict.upgrade = empty or dominant
+        verdict.upgrade = empty or dominant or (baselineScore <= 0 and candidateScore > 0.01)
             or ((not verdict.gain or verdict.gain >= MIN_GAIN_PCT) and points >= MIN_GAIN_POINTS)
         if verdict.upgrade and partner then
             verdict.partner = partner.info.name

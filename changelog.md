@@ -4,6 +4,17 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [1.2.1-beta] - 2026-11-28
+### Fixed
+* **Mount, Movement, Run & Swim Speed Excluded from `HASTE` (`Parser.lua`, all 10 `Locales\*.lua`):** Explicitly excluded mount, movement, run, and swim speed tooltip lines (e.g., *Carrot on a Stick* / *Karotte am Stiel*) across all 10 client locales so non-combat speed effects are never parsed as combat `HASTE`.
+* **Combined & Split Spell Damage + Healing Parsing (`Parser.lua`, all 10 `Locales\*.lua`):** Parsed combined (`damage and healing done by magical spells and effects by up to X`) and split (`healing ... by up to X and damage ... by up to Y`) formulations accurately across all 10 locales, setting `SPELL_DAMAGE` and `HEALING` directly so `healingToDamageFallback` (`1/3`) only applies to pure healing items with no explicit spell damage.
+* **Upgrade Detection Against Equipped `score == 0` Items (`Upgrades.lua`):** Replaced unconditional `blind` suppression on zero-score trinkets/relics with `IsUnscoreableZero` (checking actual `#unread > 0` or `hasProcOrUse`), prioritized evaluable/empty slots in multi-slot comparisons (rings/trinkets), populated `replaceNote` when replacing zero-score items in single-slot and 2H comparisons, and ensured any usable item with `candidateScore > 0.01` replacing a `baselineScore <= 0` item is cleanly flagged as an upgrade (`+X points` without division by zero, including tooltip note and bag/quest arrows).
+
+### Changed
+* Unified addon metadata version to `1.2.1-beta` in `PawnDynamic.toc` and `Core.lua`.
+
+---
+
 ## [1.2.0-beta] - 2026-11-24
 ### Added
 * **Drag-and-Drop Priority Reordering (`UI.lua`, all 10 `Locales\*.lua`):** Replaced the `^`/`v` arrow buttons in Column 2 (*Your priority*) of the Stat Priority Generator with native drag-and-drop reordering featuring grip handles, a floating ghost row, an insertion indicator bar, automatic edge-scrolling for long 17+ stat lists, and instant live preview updates in Column 3 (while keeping the `x` remove button).

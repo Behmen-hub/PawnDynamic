@@ -314,6 +314,8 @@ locale.grammar = function(P)
     local GAP = "[^%d]-"
     local rules = {
         { "quando combatti", false }, { " contro ", false }, { " per %d+ s", false }, { "probabilità di", false },
+        { "velocità della cavalcatura", false }, { "velocità di cavalcatura", false }, { "velocità in sella", false },
+        { "velocità di movimento", false }, { "velocità di corsa", false }, { "velocità di nuoto", false },
         { "valore di blocco" .. GAP .. NUM, "BLOCK_VALUE" },
         { "penetrazione magica" .. GAP .. NUM, "SPELL_PEN" },
         { "colpo critico" .. GAP .. NUM .. "%%", "CRIT" },
@@ -324,15 +326,23 @@ locale.grammar = function(P)
         { "parare" .. GAP .. NUM .. "%%", "PARRY" },
         { "bloccare" .. GAP .. NUM .. "%%", "BLOCK" },
         { "difesa" .. GAP .. NUM, "DEFENSE" },
-        { "danni e le cure degli incantesimi" .. GAP .. NUM, P.AddSpellPower },
-        { "cure degli incantesimi" .. GAP .. NUM, P.AddHealing },
+        { "cure.-fino a " .. NUM .. " e i danni.-fino a " .. NUM, P.AddHealingAndDamage },
+        { "cure.-di " .. NUM .. " e i danni.-di " .. NUM, P.AddHealingAndDamage },
+        { "danni.-fino a " .. NUM .. " e le cure.-fino a " .. NUM, P.AddDamageAndHealing },
+        { "danni e le cure.-" .. NUM, P.AddSpellPower },
+        { "cure e i danni.-" .. NUM, P.AddSpellPower },
         { "danni degli incantesimi" .. GAP .. NUM, "SPELL_DAMAGE" },
+        { "cure degli incantesimi" .. GAP .. NUM, P.AddHealing },
         { "potenza magica" .. GAP .. NUM, P.AddSpellPower },
         { NUM .. GAP .. "mana ogni 5 s", "MP5" },
         { NUM .. GAP .. "salute ogni 5 s", "HP5" },
         { "potenza d'attacco a distanza" .. GAP .. NUM, "RANGED_AP" },
         { "potenza d'attacco" .. GAP .. NUM, "ATTACK_POWER" },
+        { "velocità d'attacco e di lancio" .. GAP .. NUM .. "%%", "HASTE" },
+        { "velocità di lancio" .. GAP .. NUM .. "%%", "HASTE" },
+        { "velocità d'attacco" .. GAP .. NUM .. "%%", "HASTE" },
         { "celerità" .. GAP .. NUM .. "%%", "HASTE" },
+        { "indice di celerità" .. GAP .. NUM, P.Rating("HASTE") },
     }
     local names = {
         ["forza"] = "STRENGTH", ["agilità"] = "AGILITY", ["tempra"] = "STAMINA",
@@ -349,7 +359,7 @@ locale.grammar = function(P)
         equip = "^equipaggia: (.+)$", classes = "^classi: (.+)$", set = "^%(%d+%) set",
         range = { "^" .. NUM .. " %- " .. NUM .. " danni" }, flat = { "^" .. NUM .. " danni$" },
         dps = "%(?" .. NUM .. " danni al secondo", speed = "^velocità " .. NUM,
-        negative = { "^riduce", "^diminuisce" }, also = " e ", plus = " e ", looseNumbers = true,
+        negative = { "^riduce", "^diminuisce" }, also = { " e il tuo ", " e la tua ", " e i tuoi ", " e aumenta " }, plus = " e ", looseNumbers = true,
     }
     return { rules = rules, names = names, skip = skip, words = words }
 end

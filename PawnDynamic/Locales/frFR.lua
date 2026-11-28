@@ -393,6 +393,12 @@ locale.grammar = function(P)
         { " pendant %d+ s", false },
         { "a une chance", false },
         { "chance de ", false },
+        { "vitesse de monture", false },
+        { "vitesse sur monture", false },
+        { "vitesse de votre monture", false },
+        { "vitesse de déplacement", false },
+        { "vitesse de course", false },
+        { "vitesse de nage", false },
 
         { "valeur de blocage" .. GAP .. NUM, "BLOCK_VALUE" },
         { "pénétration des sorts" .. GAP .. NUM, "SPELL_PEN" },
@@ -411,8 +417,12 @@ locale.grammar = function(P)
         { "défense" .. GAP .. NUM, "DEFENSE" },
         { "^([%aéèêàîûô'%- ]+) augmentée?s? %+" .. NUM, P.Skill(WEAPON_SKILLS) },
 
-        { "dégâts et les soins produits par les sorts" .. GAP .. NUM, P.AddSpellPower },
-        { "soins prodigués par les sorts" .. GAP .. NUM, P.AddHealing },
+        { "soins.-de " .. NUM .. " au maximum et les dégâts.-de " .. NUM, P.AddHealingAndDamage },
+        { "soins.-jusqu'à " .. NUM .. " et .-dégâts.-jusqu'à " .. NUM, P.AddHealingAndDamage },
+        { "dégâts.-de " .. NUM .. " au maximum et les soins.-de " .. NUM, P.AddDamageAndHealing },
+        { "dégâts et les soins.-" .. NUM, P.AddSpellPower },
+        { "soins et les dégâts.-" .. NUM, P.AddSpellPower },
+        { "puissance des sorts" .. GAP .. NUM, P.AddSpellPower },
         { "dégâts infligés par les sorts et effets magiques" .. GAP .. NUM, "SPELL_DAMAGE" },
         { "dégâts infligés par les sorts et effets d?'? ?(%a+)" .. GAP .. NUM, function(stats, school, value)
             if SCHOOLS[school] then
@@ -421,16 +431,19 @@ locale.grammar = function(P)
                 return false
             end
         end },
-        { "puissance des sorts" .. GAP .. NUM, P.AddSpellPower },
+        { "soins prodigués par les sorts" .. GAP .. NUM, P.AddHealing },
+        { "soins produits par les sorts" .. GAP .. NUM, P.AddHealing },
         { NUM .. " points? de mana toutes les 5 s", "MP5" },
         { NUM .. " points? de vie toutes les 5 s", "HP5" },
         { "puissance d'attaque" .. GAP .. "félin" .. GAP .. NUM, "FERAL_AP" },
         { "puissance d'attaque à distance" .. GAP .. NUM, "RANGED_AP" },
         { "puissance d'attaque" .. GAP .. NUM, "ATTACK_POWER" },
-        { "hâte" .. GAP .. NUM .. "%%", "HASTE" },
         { "vitesse d'attaque et d'incantation" .. GAP .. NUM .. "%%", "HASTE" },
+        { "vitesse d'attaque à distance" .. GAP .. NUM .. "%%", "HASTE" },
         { "vitesse d'incantation" .. GAP .. NUM .. "%%", "HASTE" },
         { "vitesse d'attaque" .. GAP .. NUM .. "%%", "HASTE" },
+        { "score de hâte" .. GAP .. NUM, P.Rating("HASTE") },
+        { "hâte" .. GAP .. NUM .. "%%", "HASTE" },
     }
 
     local names = {
@@ -466,7 +479,7 @@ locale.grammar = function(P)
         dps = "%(?" .. NUM .. " dégâts par seconde",
         speed = "^vitesse " .. NUM,
         negative = { "^réduit", "^diminue" },
-        also = " et ",
+        also = { " et votre ", " et vos ", " et augmente ", " et réduit " },
         plus = " et ",
         name = function(name)
             return name:gsub("^en ", ""):gsub("^de ", "")

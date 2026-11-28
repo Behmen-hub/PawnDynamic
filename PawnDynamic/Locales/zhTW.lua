@@ -320,6 +320,7 @@ locale.grammar = function(P)
     local GAP = "[^%d]-"
     local rules = {
         { "與.-作戰時", false }, { "持續%d+秒", false }, { "機率", false },
+        { "坐騎速度", false }, { "騎乘速度", false }, { "移動速度", false }, { "奔跑速度", false }, { "游泳速度", false },
         { "格擋值提高" .. GAP .. NUM, "BLOCK_VALUE" },
         { "法術穿透" .. GAP .. NUM, "SPELL_PEN" },
         { "致命一擊機率提高" .. NUM .. "%%", "CRIT" },
@@ -330,15 +331,23 @@ locale.grammar = function(P)
         { "招架攻擊的機率提高" .. NUM .. "%%", "PARRY" },
         { "格擋攻擊的機率提高" .. NUM .. "%%", "BLOCK" },
         { "防禦技能提高" .. NUM, "DEFENSE" },
-        { "法術和魔法效果所造成的傷害和治療效果" .. GAP .. NUM, P.AddSpellPower },
+        { "治療效果.-最多" .. NUM .. "點.-傷害.-最多" .. NUM, P.AddHealingAndDamage },
+        { "治療效果提高最多" .. NUM .. "點.-傷害提高最多" .. NUM, P.AddHealingAndDamage },
+        { "傷害.-最多" .. NUM .. "點.-治療效果.-最多" .. NUM, P.AddDamageAndHealing },
+        { "傷害和治療效果" .. GAP .. NUM, P.AddSpellPower },
+        { "治療效果和傷害" .. GAP .. NUM, P.AddSpellPower },
+        { "法術能量提高" .. NUM, P.AddSpellPower },
         { "法術和魔法效果所造成的治療效果" .. GAP .. NUM, P.AddHealing },
         { "法術和魔法效果所造成的傷害" .. GAP .. NUM, "SPELL_DAMAGE" },
-        { "法術能量提高" .. NUM, P.AddSpellPower },
         { "每5秒恢復" .. NUM .. "點法力", "MP5" },
         { "每5秒恢復" .. NUM .. "點生命", "HP5" },
         { "遠程攻擊強度提高" .. NUM, "RANGED_AP" },
         { "攻擊強度提高" .. NUM, "ATTACK_POWER" },
         { "攻擊速度和施法速度提高" .. NUM .. "%%", "HASTE" },
+        { "遠程攻擊速度提高" .. NUM .. "%%", "HASTE" },
+        { "施法速度提高" .. NUM .. "%%", "HASTE" },
+        { "攻擊速度提高" .. NUM .. "%%", "HASTE" },
+        { "加速等級提高" .. NUM, P.Rating("HASTE") },
         { "加速" .. GAP .. NUM .. "%%", "HASTE" },
     }
     local names = {

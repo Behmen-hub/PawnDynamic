@@ -107,6 +107,13 @@ function ns.BuildEnglishGrammar(P)
         { "has a chance", false },
         { "a chance to", false },
         { "chance on ", false },
+        -- Non-combat speed (mount, movement, run, swim) must never match HASTE
+        { "mount speed", false },
+        { "mounted speed", false },
+        { "riding speed", false },
+        { "movement speed", false },
+        { "run speed", false },
+        { "swim speed", false },
 
         { "block value of your shield by " .. NUM, "BLOCK_VALUE" },
         { "block value.-by " .. NUM, "BLOCK_VALUE" },
@@ -135,13 +142,19 @@ function ns.BuildEnglishGrammar(P)
         { "^increased ([%a%- ]+) %+" .. NUM, P.Skill(WEAPON_SKILLS) },
         { "weapon skill.-by " .. NUM, "WEAPON_SKILL" },
 
-        { "healing done by up to " .. NUM .. " and damage done by up to " .. NUM, function(stats, healing, damage)
-            Add(stats, "HEALING", healing)
-            Add(stats, "SPELL_DAMAGE", damage)
-        end },
+        -- Dual Healing + Spell Damage (explicit separate values, no 1/3 fallback)
+        { "healing.-by up to " .. NUM .. " and .-damage.-by up to " .. NUM, P.AddHealingAndDamage },
+        { "damage.-by up to " .. NUM .. " and .-healing.-by up to " .. NUM, P.AddDamageAndHealing },
+        -- Combined Spell Damage & Healing (both get full X)
         { "damage and healing done by magical spells and effects by up to " .. NUM, P.AddSpellPower },
+        { "damage and healing done by all spells and magical effects by up to " .. NUM, P.AddSpellPower },
+        { "damage and healing.-by up to " .. NUM, P.AddSpellPower },
+        { "healing and damage.-by up to " .. NUM, P.AddSpellPower },
         { "spell damage and healing by up to " .. NUM, P.AddSpellPower },
+        -- Pure Spell Damage (no healing)
         { "damage done by magical spells and effects by up to " .. NUM, "SPELL_DAMAGE" },
+        -- Pure Healing (1/3 fallback only when no explicit SPELL_DAMAGE)
+        { "healing done by all spells and magical effects by up to " .. NUM, P.AddHealing },
         { "healing done by magical spells and effects by up to " .. NUM, P.AddHealing },
         { "healing done by spells and effects by up to " .. NUM, P.AddHealing },
         { "healing done by up to " .. NUM, P.AddHealing },
@@ -182,6 +195,7 @@ function ns.BuildEnglishGrammar(P)
 
         { "attack speed and casting speed by " .. NUM .. "%%", "HASTE" },
         { "attack and casting speed by " .. NUM .. "%%", "HASTE" },
+        { "ranged attack speed by " .. NUM .. "%%", "HASTE" },
         { "casting speed by " .. NUM .. "%%", "HASTE" },
         { "attack speed by " .. NUM .. "%%", "HASTE" },
         { "haste.-by " .. NUM .. "%%", "HASTE" },
@@ -292,7 +306,7 @@ function ns.BuildEnglishGrammar(P)
         dps = "%(?" .. NUM .. " damage per second",
         speed = "^speed " .. NUM,
         negative = { "^reduces", "^decreases", "^lowers" },
-        also = " and your ",
+        also = { " and your ", " and increases ", " and reduces " },
         plus = " and ",
         looseNumbers = false,
     }

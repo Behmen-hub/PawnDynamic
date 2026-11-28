@@ -432,6 +432,16 @@ locale.grammar = function(P)
         { "chance bei treffer", false },
         { "chance, bei", false },
         { "eine chance,", false },
+        -- Non-combat speed (Reittier-, Bewegungs-, Lauf-, Schwimmtempo) strikt ausschließen
+        { "reittiertempo", false },
+        { "reittiergeschwindigkeit", false },
+        { "reitgeschwindigkeit", false },
+        { "bewegungstempo", false },
+        { "bewegungsgeschwindigkeit", false },
+        { "lauftempo", false },
+        { "laufgeschwindigkeit", false },
+        { "schwimmtempo", false },
+        { "schwimmgeschwindigkeit", false },
 
         -- Block Value (Forever & Classic)
         { "blockwert eures schildes um " .. NUM, "BLOCK_VALUE" },
@@ -489,19 +499,14 @@ locale.grammar = function(P)
         { "^([%aäöüß%- ]+) %+" .. NUM, P.Skill(WEAPON_SKILLS) },
         { "waffenfertigkeit" .. GAP .. NUM, "WEAPON_SKILL" },
 
-        -- Dual Healing + Damage
-        { "verursachte heilung um bis zu " .. NUM .. " und den verursachten schaden um bis zu " .. NUM, function(stats, healing, damage)
-            Add(stats, "HEALING", healing)
-            Add(stats, "SPELL_DAMAGE", damage)
-        end },
-        -- Combined Spell Damage & Healing
+        -- Dual Healing + Spell Damage (explizit getrennte Werte, kein 1/3-Fallback)
+        { "heilung um bis zu " .. NUM .. " und .-schaden um bis zu " .. NUM, P.AddHealingAndDamage },
+        { "schaden um bis zu " .. NUM .. " und .-heilung um bis zu " .. NUM, P.AddDamageAndHealing },
+        -- Combined Spell Damage & Healing (beide Stats voll mit X)
         { "schaden und heilung um bis zu " .. NUM, P.AddSpellPower },
         { "schaden und die heilung.-um bis zu " .. NUM, P.AddSpellPower },
+        { "heilung und .-schaden.-um bis zu " .. NUM, P.AddSpellPower },
         { "zaubermacht um " .. NUM, P.AddSpellPower },
-        -- Healing only
-        { "verursachte heilung um bis zu " .. NUM, P.AddHealing },
-        { "heilung um bis zu " .. NUM, P.AddHealing },
-        { "heilkraft um " .. NUM, P.AddHealing },
         -- Pure Spell Damage (no healing)
         { "von magischen zaubern und effekten verursachten schaden um bis zu " .. NUM, "SPELL_DAMAGE" },
         { "durch magische zauber und effekte verursachten schaden um bis zu " .. NUM, "SPELL_DAMAGE" },
@@ -510,6 +515,11 @@ locale.grammar = function(P)
         { "durch (%a+).-zauber und %-?effekte.-zugefügten schaden um bis zu " .. NUM, SchoolDamageRule },
         { "durch (%a+).-zauber und %-?effekte.-verursachten schaden um bis zu " .. NUM, SchoolDamageRule },
         { "zauberschaden um bis zu " .. NUM, "SPELL_DAMAGE" },
+        -- Healing only (1/3-Fallback nur ohne expliziten Zauberschaden)
+        { "verursachte heilung um bis zu " .. NUM, P.AddHealing },
+        { "zugefügte heilung um bis zu " .. NUM, P.AddHealing },
+        { "heilung um bis zu " .. NUM, P.AddHealing },
+        { "heilkraft um " .. NUM, P.AddHealing },
 
         -- Regeneration
         { "alle 5 sek%. " .. NUM .. " mana", "MP5" },
@@ -526,13 +536,17 @@ locale.grammar = function(P)
         { "angriffskraft um " .. NUM, "ATTACK_POWER" },
         { "%+" .. NUM .. " angriffskraft", "ATTACK_POWER" },
 
-        -- Haste (Combined Forever & Classic)
+        -- Haste (Combined Forever & Classic, strictly combat haste)
         { "angriffs%- und zaubertempo um " .. NUM .. "%%", "HASTE" },
         { "angriffs%-? und zaubertempo" .. GAP .. NUM .. "%%", "HASTE" },
+        { "distanzangriffstempo" .. GAP .. NUM .. "%%", "HASTE" },
         { "zaubertempo um " .. NUM .. "%%", "HASTE" },
         { "angriffstempo um " .. NUM .. "%%", "HASTE" },
+        { "nahkampftempo" .. GAP .. NUM .. "%%", "HASTE" },
+        { "kampftempo" .. GAP .. NUM .. "%%", "HASTE" },
+        { "euer tempo um " .. NUM .. "%%", "HASTE" },
+        { "das tempo um " .. NUM .. "%%", "HASTE" },
         { "tempowertung um " .. NUM, P.Rating("HASTE") },
-        { "tempo" .. GAP .. NUM .. "%%", "HASTE" },
 
         -- Armor Penetration
         { "ignorieren " .. NUM .. " rüstung", "ARMOR_PEN" },
@@ -634,7 +648,7 @@ locale.grammar = function(P)
         dps = "%(?" .. NUM .. " schaden pro sekunde",
         speed = "^[tg]e[ms][pc][oh]w?i?n?d?i?g?k?e?i?t? " .. NUM,
         negative = { "^verringert", "^reduziert", "^senkt" },
-        also = " und ",
+        also = { " und eure ", " und euer ", " und erhöht ", " und verringert " },
         plus = " und ",
         name = function(name)
             name = name:gsub("%.$", "")

@@ -1,13 +1,13 @@
 # PawnDynamic
 
 **Author:** Behmen  
-**Version:** `1.2.0-beta` (Pre-Release / Beta)  
+**Version:** `1.2.1-beta` (Pre-Release / Beta)  
 **Target Client:** World of Warcraft: Classic Forever (Interface `16001`)  
 **License:** MIT License (100% clean-room Lua, no XML)
 
 **PawnDynamic** is a modern, dynamic gear evaluation addon for **WoW Classic Forever**. It combines classic Pawn-style profile management and Pawn-v1 string import/export with an automatic, delta-based cap engine, live talent/aura tracking, pairwise weapon comparison, and a Stat Priority Generator.
 
-> **Beta & Localization Status (`v1.2.0-beta`):** This build is an active pre-release/beta. `enUS` and `deDE` are verified in-game. Eight additional locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included and open for community refinement via `/pd dump`.
+> **Beta & Localization Status (`v1.2.1-beta`):** This build is an active pre-release/beta. `enUS` and `deDE` are verified in-game. Eight additional locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included and open for community refinement via `/pd dump`.
 
 ---
 

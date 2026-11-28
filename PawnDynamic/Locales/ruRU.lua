@@ -321,6 +321,7 @@ locale.grammar = function(P)
     local GAP = "[^%d]-"
     local rules = {
         { "в бою с", false }, { "против ", false }, { " на %d+ сек", false }, { "вероятность ", false },
+        { "верховой езды", false }, { "передвижения", false }, { "скорост.- бега", false }, { "плавания", false },
         { "показатель блокирования" .. GAP .. NUM, "BLOCK_VALUE" },
         { "проникающая способность заклинаний" .. GAP .. NUM, "SPELL_PEN" },
         { "критического удара" .. GAP .. NUM .. "%%", "CRIT" },
@@ -331,15 +332,28 @@ locale.grammar = function(P)
         { "парировать" .. GAP .. NUM .. "%%", "PARRY" },
         { "блокировать" .. GAP .. NUM .. "%%", "BLOCK" },
         { "защит" .. GAP .. NUM, "DEFENSE" },
+        { "исцелени.-не более чем на " .. NUM .. " и урон.-не более чем на " .. NUM, P.AddHealingAndDamage },
+        { "исцелени.-на " .. NUM .. " и урон.-на " .. NUM, P.AddHealingAndDamage },
+        { "урон.-не более чем на " .. NUM .. " и исцелени.-не более чем на " .. NUM, P.AddDamageAndHealing },
+        { "урон и исцелени.-" .. NUM, P.AddSpellPower },
+        { "исцелени.-и урон.-" .. NUM, P.AddSpellPower },
         { "силу заклинаний" .. GAP .. NUM, P.AddSpellPower },
-        { "исцеления" .. GAP .. NUM, P.AddHealing },
         { "урона от заклинаний" .. GAP .. NUM, "SPELL_DAMAGE" },
+        { "урон от заклинаний" .. GAP .. NUM, "SPELL_DAMAGE" },
+        { "исцеления" .. GAP .. NUM, P.AddHealing },
+        { "исцеление" .. GAP .. NUM, P.AddHealing },
         { NUM .. GAP .. "маны раз в 5 сек", "MP5" },
         { NUM .. GAP .. "здоровья раз в 5 сек", "HP5" },
         { "силы атаки в дальнем бою" .. GAP .. NUM, "RANGED_AP" },
         { "силу атаки" .. GAP .. NUM, "ATTACK_POWER" },
         { "силы атаки" .. GAP .. NUM, "ATTACK_POWER" },
-        { "скорост" .. GAP .. NUM .. "%%", "HASTE" },
+        { "скорость атаки и произнесения заклинаний" .. GAP .. NUM .. "%%", "HASTE" },
+        { "скорость произнесения заклинаний" .. GAP .. NUM .. "%%", "HASTE" },
+        { "скорость применения заклинаний" .. GAP .. NUM .. "%%", "HASTE" },
+        { "скорость атаки в дальнем бою" .. GAP .. NUM .. "%%", "HASTE" },
+        { "скорость атаки" .. GAP .. NUM .. "%%", "HASTE" },
+        { "скорость боя" .. GAP .. NUM .. "%%", "HASTE" },
+        { "рейтинг скорости" .. GAP .. NUM, P.Rating("HASTE") },
     }
     local names = {
         ["к силе"] = "STRENGTH", ["силе"] = "STRENGTH", ["сила"] = "STRENGTH",
@@ -360,7 +374,7 @@ locale.grammar = function(P)
         equip = "^если на персонаже: (.+)$", classes = "^классы: (.+)$", set = "^%(%d+%) комплект",
         range = { "^урон: " .. NUM .. " %- " .. NUM }, flat = { "^урон: " .. NUM .. "$" },
         dps = "%(?" .. NUM .. " ед%. урона в секунду", speed = "^скорость " .. NUM,
-        negative = { "^уменьшает", "^снижает" }, also = " и ", plus = " и ", looseNumbers = true,
+        negative = { "^уменьшает", "^снижает" }, also = { " и увеличивает ", " и повышает ", " и ваш" }, plus = " и ", looseNumbers = true,
     }
     return { rules = rules, names = names, skip = skip, words = words }
 end

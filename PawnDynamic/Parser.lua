@@ -173,6 +173,16 @@ local function AddHealing(stats, value)
     end
 end
 
+local function AddHealingAndDamage(stats, healing, damage)
+    Add(stats, "HEALING", healing)
+    Add(stats, "SPELL_DAMAGE", damage)
+end
+
+local function AddDamageAndHealing(stats, damage, healing)
+    Add(stats, "SPELL_DAMAGE", damage)
+    Add(stats, "HEALING", healing)
+end
+
 local function AddAllStats(stats, value)
     value = tonumber(value)
     if value then
@@ -229,6 +239,8 @@ local function LoadGrammar()
         Add = Add,
         AddSpellPower = AddSpellPower,
         AddHealing = AddHealing,
+        AddHealingAndDamage = AddHealingAndDamage,
+        AddDamageAndHealing = AddDamageAndHealing,
         AddAllStats = AddAllStats,
         AddAllResistances = AddAllResistances,
         Rating = Rating,
@@ -243,7 +255,16 @@ local function EscapeLiteral(text)
     return (text:gsub("%p", "%%%0"))
 end
 
-local ALSO_PAT = "(.-)" .. EscapeLiteral(WORDS.also or " and your ")
+local ALSO_LIST = {}
+if type(WORDS.also) == "table" then
+    for i = 1, #WORDS.also do
+        ALSO_LIST[#ALSO_LIST + 1] = EscapeLiteral(WORDS.also[i])
+    end
+elseif type(WORDS.also) == "string" and WORDS.also ~= "" then
+    ALSO_LIST[1] = EscapeLiteral(WORDS.also)
+else
+    ALSO_LIST[1] = EscapeLiteral(" and your ")
+end
 local PLUS_PAT = EscapeLiteral(WORDS.plus or " and ")
 
 ------------------------------------------------------------------------
@@ -373,6 +394,63 @@ local function ParseClause(stats, text, negative)
     return ParsePieces(stats, text)
 end
 
+local function MatchWholeLineRule(stats, text, negative)
+    local trimmed = ns.Trim(text)
+    if trimmed == "" then
+        return false
+    end
+    for i = 1, #RULES do
+        local rule = RULES[i]
+        local target = rule[2]
+        if target == false or target == AddHealingAndDamage or target == AddDamageAndHealing then
+            local a, b = trimmed:match(rule[1])
+            if a then
+                if target == false then
+                    return true
+                end
+                if negative and not rule[3] and type(target) == "string" then
+                    a = -(tonumber(a) or 0)
+                end
+                return ApplyRule(stats, target, a, b)
+            end
+        end
+    end
+    return false
+end
+
+local function MergeParsedStats(dst, src)
+    for k, v in pairs(src) do
+        if k == "skills" and type(v) == "table" then
+            dst.skills = dst.skills or {}
+            for subID, val in pairs(v) do
+                dst.skills[subID] = (dst.skills[subID] or 0) + val
+            end
+        elseif type(v) == "number" then
+            dst[k] = (dst[k] or 0) + v
+        end
+    end
+end
+
+local function SplitClauses(text)
+    local work = text
+    local didSplit = false
+    for i = 1, #ALSO_LIST do
+        local replaced, count = work:gsub(ALSO_LIST[i], "\001")
+        if count and count > 0 then
+            work = replaced
+            didSplit = true
+        end
+    end
+    if not didSplit then
+        return nil
+    end
+    local parts = {}
+    for clause in work:gmatch("[^\001]+") do
+        parts[#parts + 1] = clause
+    end
+    return #parts > 1 and parts or nil
+end
+
 local function ParseLine(info, text, rawLine)
     local low, high = MatchAny(text, WORDS.range)
     if not low then
@@ -398,17 +476,36 @@ local function ParseLine(info, text, rawLine)
     end
 
     local negative = MatchAny(text, WORDS.negative)
-    local understood = false
-    local alsoSep = WORDS.also or " and your "
-    for clause in (text .. alsoSep):gmatch(ALSO_PAT) do
-        if ParseClause(info.stats, clause, negative) then
-            understood = true
+    if MatchWholeLineRule(info.stats, text, negative) then
+        return true
+    end
+
+    local clauses = SplitClauses(text)
+    if clauses then
+        local tmp = {}
+        local anyOk, allOk = false, true
+        for i = 1, #clauses do
+            if ParseClause(tmp, clauses[i], negative) then
+                anyOk = true
+            else
+                allOk = false
+            end
         end
+        if allOk and anyOk then
+            MergeParsedStats(info.stats, tmp)
+            return true
+        end
+        if ParseClause(info.stats, text, negative) then
+            return true
+        end
+        if anyOk then
+            MergeParsedStats(info.stats, tmp)
+            return true
+        end
+        return false
     end
-    if not understood then
-        understood = ParseClause(info.stats, text, negative)
-    end
-    return understood
+
+    return ParseClause(info.stats, text, negative)
 end
 
 ------------------------------------------------------------------------
