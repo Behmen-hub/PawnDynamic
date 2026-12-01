@@ -1,13 +1,13 @@
 # PawnDynamic
 
 **Author:** Behmen  
-**Version:** `1.2.1` (Release)  
+**Version:** `1.2.1-beta` (Pre-Release / Beta)  
 **Target Client:** World of Warcraft: Classic Forever (Interface `16001`)  
 **License:** MIT License (100% clean-room Lua, no XML)
 
 **PawnDynamic** is a modern, dynamic gear evaluation addon for **WoW Classic Forever**. It combines classic Pawn-style profile management and Pawn-v1 string import/export with an automatic, delta-based cap engine, live talent/aura tracking, pairwise weapon comparison, and a Stat Priority Generator.
 
-> **Localization Status (`v1.2.1`):** `enUS` and `deDE` are verified in-game (`280 / 280` localized keys across all 10 locales). Eight additional locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included and open for community refinement via `/pd dump`.
+> **Beta & Localization Status (`v1.2.1-beta`):** This build is an active pre-release/beta. `enUS` and `deDE` are verified in-game (`280 / 280` localized keys across all 10 locales). Eight additional locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included and open for community refinement via `/pd dump`.
 
 ---
 
@@ -44,7 +44,7 @@
 ---
 
 ## Installation
-1. Download the latest release ZIP from **[CurseForge](https://www.curseforge.com/wow/addons/pawndynamic)** or **[GitHub Releases](https://github.com/Behmen-hub/PawnDynamic/releases)** *(do not download the raw source repository)*.
+1. Download the latest beta ZIP from **[CurseForge](https://www.curseforge.com/wow/addons/pawndynamic)** or **[GitHub Releases](https://github.com/Behmen-hub/PawnDynamic/releases)** *(do not download the raw source repository)*.
 2. Extract the `PawnDynamic` folder into:
    `...\World of Warcraft\_forever_\Interface\AddOns\PawnDynamic`
 3. Launch the game and type `/pd` to open the interface.
