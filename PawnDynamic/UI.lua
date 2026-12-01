@@ -658,11 +658,14 @@ function UI:ShowPrioGeneratorDialog(opts)
 
         -- Left Column: Available Stats
         local availHdr = CreateLabel(box, 12, ACCENT[1], ACCENT[2], ACCENT[3])
-        availHdr:SetPoint("TOPLEFT", 16, -104)
+        availHdr:SetPoint("TOPLEFT", 16, -100)
         availHdr:SetText(L["Available stats"])
 
-        local availScroll = CreateScrollArea(box, 256, 384)
-        availScroll:SetPoint("TOPLEFT", 16, -124)
+        local allClassStatsChk = CreateCheckButton(box, 256, L["Show all class stats"], nil)
+        allClassStatsChk:SetPoint("TOPLEFT", 16, -118)
+
+        local availScroll = CreateScrollArea(box, 256, 368)
+        availScroll:SetPoint("TOPLEFT", 16, -140)
         StylePanel(availScroll, 0.055, 0.06, 0.08, 1)
 
         -- Middle Column: Priority List (Drag-and-Drop)
@@ -761,6 +764,7 @@ function UI:ShowPrioGeneratorDialog(opts)
         f.nameBox = nameBox
         f.roleBtns = roleBtns
         f.resetBtn = resetBtn
+        f.allClassStatsChk = allClassStatsChk
         f.availScroll = availScroll
         f.prioScroll = prioScroll
         f.prioEmptyLbl = prioEmptyLbl
@@ -779,6 +783,7 @@ function UI:ShowPrioGeneratorDialog(opts)
 
     local f = prioModal
     f.errLbl:SetText("")
+    local showAllClassStats = false
 
     local function DefaultProfileName(cls, role)
         local rLbl = L[PG.ROLE_LABELS[role] or "Custom scale"]
@@ -958,7 +963,7 @@ function UI:ShowPrioGeneratorDialog(opts)
                     local prevDefault = lastDefaultName
                     curRole = r
                     if #curPrioList > 0 then
-                        curPrioList = PG:FilterPrioList(curClass, curRole, curPrioList)
+                        curPrioList = PG:FilterPrioList(curClass, curRole, curPrioList, showAllClassStats)
                     end
                     local newDefault = DefaultProfileName(curClass, curRole)
                     local curText = ns.Trim(f.nameBox:GetText() or "")
@@ -975,11 +980,14 @@ function UI:ShowPrioGeneratorDialog(opts)
         end
 
         -- 2. Left Column: Available Stats (exclude already chosen)
+        if f.allClassStatsChk then
+            f.allClassStatsChk:SetCheckedState(showAllClassStats)
+        end
         local chosenSet = {}
         for _, sk in ipairs(curPrioList) do
             chosenSet[sk] = true
         end
-        local availAll = PG:GetAvailableStats(curClass, curRole)
+        local availAll = PG:GetAvailableStats(curClass, curRole, showAllClassStats)
         local availFiltered = {}
         for _, sk in ipairs(availAll) do
             if not chosenSet[sk] then
@@ -1018,7 +1026,7 @@ function UI:ShowPrioGeneratorDialog(opts)
         for i = #availFiltered + 1, #f.availPool do
             f.availPool[i]:Hide()
         end
-        f.availScroll.content:SetHeight(math.max(376, -ay + 6))
+        f.availScroll.content:SetHeight(math.max(360, -ay + 6))
         f.availScroll:UpdateBounds()
 
         -- 3. Middle Column: Ordered Priority List (1..N) with Drag-and-Drop
@@ -1178,6 +1186,17 @@ function UI:ShowPrioGeneratorDialog(opts)
         f.errLbl:SetText("")
         RefreshDialog()
     end)
+
+    if f.allClassStatsChk then
+        f.allClassStatsChk:SetScript("OnClick", function()
+            if f._drag then
+                FinishDrag(false)
+            end
+            showAllClassStats = not showAllClassStats
+            f.errLbl:SetText("")
+            RefreshDialog()
+        end)
+    end
 
     f.createBtn:SetScript("OnClick", function()
         if f._drag then
@@ -1645,7 +1664,7 @@ local function BuildCapsTab(parent)
     barsScroll:SetPoint("TOPLEFT", 4, -6)
 
     local capBars = {}
-    for i = 1, 12 do
+    for i = 1, 16 do
         local col = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
         local x = 6 + col * 320
@@ -1709,14 +1728,18 @@ local function BuildCapsTab(parent)
     cfgPanel:SetSize(RIGHT_W - 8, 274)
     StylePanel(cfgPanel, 0.075, 0.08, 0.105, 1)
 
+    local cfgScroll = CreateScrollArea(cfgPanel, RIGHT_W - 14, 266)
+    cfgScroll:SetPoint("TOPLEFT", 3, -4)
+    local cfgContent = cfgScroll.content
+
     local capChecks = {}
     local checkSpecs = {
-        { key = "enableCaps", label = L["Cap engine active"], x = 12, y = -10 },
-        { key = "useTalents", label = L["Talent integration active"], x = 302, y = -10 },
-        { key = "tankExpertiseMode", label = L["Tank mode"], x = 12, y = -32 },
+        { key = "enableCaps", label = L["Cap engine active"], x = 12, y = -8 },
+        { key = "useTalents", label = L["Talent integration active"], x = 302, y = -8 },
+        { key = "tankExpertiseMode", label = L["Tank mode"], x = 12, y = -30 },
     }
     for _, spec in ipairs(checkSpecs) do
-        local chk = CreateCheckButton(cfgPanel, 280, spec.label, function()
+        local chk = CreateCheckButton(cfgContent, 280, spec.label, function()
             local s = ns.Scales:GetSelected()
             if s then
                 ns.Scales:SetCapOption(s.id, spec.key, not s.caps[spec.key])
@@ -1729,7 +1752,7 @@ local function BuildCapsTab(parent)
         capChecks[#capChecks + 1] = chk
     end
 
-    local raidResistChk = CreateCheckButton(cfgPanel, 310, L["Include Raid Resistance Buff (+60)"], function()
+    local raidResistChk = CreateCheckButton(cfgContent, 296, L["Include Raid Resistance Buff (+60)"], function()
         local s = ns.Scales:GetSelected()
         if s then
             ns.Scales:SetCapOption(s.id, "includeRaidResistBuff", not (s.caps and s.caps.includeRaidResistBuff))
@@ -1737,7 +1760,7 @@ local function BuildCapsTab(parent)
             UI:Refresh()
         end
     end)
-    raidResistChk:SetPoint("TOPLEFT", 12, -54)
+    raidResistChk:SetPoint("TOPLEFT", 12, -52)
     raidResistChk:SetScript("OnEnter", function(self)
         self.box:SetBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
         if GameTooltip then
@@ -1755,7 +1778,7 @@ local function BuildCapsTab(parent)
     end)
     raidResistChk:Hide()
 
-    local scaleLevelChk = CreateCheckButton(cfgPanel, 356, L["Scale % stats by level (< 60)"], function()
+    local scaleLevelChk = CreateCheckButton(cfgContent, 342, L["Scale % stats by level (< 60)"], function()
         local s = ns.Scales:GetSelected()
         if s then
             local cur = (s.caps == nil) or (s.caps.scalePercentByLevel ~= false)
@@ -1764,7 +1787,7 @@ local function BuildCapsTab(parent)
             UI:Refresh()
         end
     end)
-    scaleLevelChk:SetPoint("TOPLEFT", 302, -32)
+    scaleLevelChk:SetPoint("TOPLEFT", 302, -30)
     scaleLevelChk:SetScript("OnEnter", function(self)
         self.box:SetBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
         if GameTooltip then
@@ -1781,8 +1804,8 @@ local function BuildCapsTab(parent)
         end
     end)
 
-    local targetHdr = CreateLabel(cfgPanel, 11, ACCENT[1], ACCENT[2], ACCENT[3])
-    targetHdr:SetPoint("TOPLEFT", 12, -56)
+    local targetHdr = CreateLabel(cfgContent, 11, ACCENT[1], ACCENT[2], ACCENT[3])
+    targetHdr:SetPoint("TOPLEFT", 12, -54)
     targetHdr:SetText(L["Target enemy level"])
 
     local targetButtons = {}
@@ -1793,7 +1816,7 @@ local function BuildCapsTab(parent)
         { mode = 3, label = L["Raid boss (+3)"] },
     }
     for idx, tSpec in ipairs(targetModes) do
-        local btn = CreateFlatButton(cfgPanel, 140, 22, tSpec.label, function()
+        local btn = CreateFlatButton(cfgContent, 140, 22, tSpec.label, function()
             local s = ns.Scales:GetSelected()
             if s then
                 ns.Scales:SetCapOption(s.id, "targetMode", tSpec.mode)
@@ -1801,13 +1824,13 @@ local function BuildCapsTab(parent)
                 UI:Refresh()
             end
         end)
-        btn:SetPoint("TOPLEFT", 12 + (idx - 1) * 148, -73)
+        btn:SetPoint("TOPLEFT", 12 + (idx - 1) * 148, -71)
         btn._targetMode = tSpec.mode
         targetButtons[#targetButtons + 1] = btn
     end
 
-    local hitModeHdr = CreateLabel(cfgPanel, 11, ACCENT[1], ACCENT[2], ACCENT[3])
-    hitModeHdr:SetPoint("TOPLEFT", 12, -106)
+    local hitModeHdr = CreateLabel(cfgContent, 11, ACCENT[1], ACCENT[2], ACCENT[3])
+    hitModeHdr:SetPoint("TOPLEFT", 12, -104)
     hitModeHdr:SetWidth(140)
     hitModeHdr:SetText(L["Hit mode"])
     FitText(hitModeHdr, 136, 11)
@@ -1819,7 +1842,7 @@ local function BuildCapsTab(parent)
         { mode = "spell", label = L["Spell"] },
     }
     for idx, hSpec in ipairs(hitModeSpecs) do
-        local btn = CreateFlatButton(cfgPanel, 140, 22, hSpec.label, function()
+        local btn = CreateFlatButton(cfgContent, 140, 22, hSpec.label, function()
             local s = ns.Scales:GetSelected()
             if s then
                 ns.Scales:SetCapOption(s.id, "hitMode", hSpec.mode)
@@ -1827,68 +1850,83 @@ local function BuildCapsTab(parent)
                 UI:Refresh()
             end
         end)
-        btn:SetPoint("TOPLEFT", 12 + idx * 148, -102)
+        btn:SetPoint("TOPLEFT", 12 + idx * 148, -100)
         btn._hitMode = hSpec.mode
         hitModeButtons[#hitModeButtons + 1] = btn
     end
 
-    -- Optional Spirit target block (hidden for non-mana classes unless Spirit is weighted)
-    local spiritFrame = CreateFrame("Frame", nil, cfgPanel)
-    spiritFrame:SetPoint("TOPLEFT", 12, -132)
-    spiritFrame:SetSize(RIGHT_W - 32, 62)
-    spiritFrame:EnableMouse(true)
+    -- Optional Target Blocks (Spirit, Spell Damage, Healing)
+    local optWidth = RIGHT_W - 44
+    local function CreateOptionalTargetBlock(capKey, labelKey, tooltipKey)
+        local frame = CreateFrame("Frame", nil, cfgContent)
+        frame:SetSize(optWidth, 46)
+        frame:EnableMouse(true)
 
-    local function ShowSpiritTooltip(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(L["Optional Spirit Target (0 = no limit)"], 1, 1, 1)
-        GameTooltip:AddLine(L["Spirit target tooltip"], 0.85, 0.90, 0.96, true)
-        GameTooltip:Show()
-    end
-    local function HideSpiritTooltip()
-        if GameTooltip then
-            GameTooltip:Hide()
+        local function ShowTip(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L[labelKey], 1, 1, 1)
+            GameTooltip:AddLine(L[tooltipKey], 0.85, 0.90, 0.96, true)
+            GameTooltip:Show()
         end
-    end
-    spiritFrame:SetScript("OnEnter", ShowSpiritTooltip)
-    spiritFrame:SetScript("OnLeave", HideSpiritTooltip)
-
-    local spiritLbl = CreateLabel(spiritFrame, 11, 0.88, 0.90, 0.94)
-    spiritLbl:SetPoint("TOPLEFT", 0, -3)
-    spiritLbl:SetWidth(272)
-    spiritLbl:SetText(L["Optional Spirit Target (0 = no limit)"])
-    FitText(spiritLbl, 270, 11)
-
-    local spiritBox = CreateEditBox(spiritFrame, 76, 20, "RIGHT", function(self, txt)
-        local s = ns.Scales:GetSelected()
-        if not s then return end
-        local num = tonumber((txt:gsub(",", ".")))
-        if num then
-            ns.Scales:SetCapOption(s.id, "spiritTarget", math.max(0, num))
-            ns:Changed(false)
+        local function HideTip()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
         end
-        UI:Refresh()
-    end)
-    spiritBox:SetPoint("TOPLEFT", 278, 0)
-    spiritBox._onCancel = function() UI:Refresh() end
-    spiritBox:SetScript("OnEnter", ShowSpiritTooltip)
-    spiritBox:SetScript("OnLeave", HideSpiritTooltip)
+        frame:SetScript("OnEnter", ShowTip)
+        frame:SetScript("OnLeave", HideTip)
 
-    local spiritCurLbl = CreateLabel(spiritFrame, 10, EMERALD[1], EMERALD[2], EMERALD[3])
-    spiritCurLbl:SetPoint("LEFT", spiritBox, "RIGHT", 10, 0)
-    spiritCurLbl:SetWidth(180)
-    spiritCurLbl:Hide()
+        local lbl = CreateLabel(frame, 11, 0.88, 0.90, 0.94)
+        lbl:SetPoint("TOPLEFT", 0, -3)
+        lbl:SetWidth(272)
+        lbl:SetText(L[labelKey])
+        FitText(lbl, 270, 11)
 
-    local spiritHelpLbl = CreateLabel(spiritFrame, 9, 0.65, 0.72, 0.80)
-    spiritHelpLbl:SetPoint("TOPLEFT", 0, -22)
-    spiritHelpLbl:SetWidth(RIGHT_W - 32)
-    spiritHelpLbl:SetWordWrap(true)
-    spiritHelpLbl:SetJustifyV("TOP")
-    spiritHelpLbl:SetText(L["Spirit target tooltip"])
+        local box = CreateEditBox(frame, 76, 20, "RIGHT", function(self, txt)
+            local s = ns.Scales:GetSelected()
+            if not s then return end
+            local num = tonumber((txt:gsub(",", ".")))
+            if num then
+                ns.Scales:SetCapOption(s.id, capKey, math.max(0, num))
+                ns:Changed(false)
+            end
+            UI:Refresh()
+        end)
+        box:SetPoint("TOPLEFT", 278, 0)
+        box._onCancel = function() UI:Refresh() end
+        box:SetScript("OnEnter", ShowTip)
+        box:SetScript("OnLeave", HideTip)
 
-    local mechNote = CreateLabel(cfgPanel, 9, 0.70, 0.75, 0.82)
-    mechNote:SetPoint("TOPLEFT", spiritFrame, "BOTTOMLEFT", 0, -6)
-    mechNote:SetWidth(RIGHT_W - 32)
+        local curLbl = CreateLabel(frame, 10, EMERALD[1], EMERALD[2], EMERALD[3])
+        curLbl:SetPoint("LEFT", box, "RIGHT", 10, 0)
+        curLbl:SetWidth(180)
+        curLbl:Hide()
+
+        local helpLbl = CreateLabel(frame, 9, 0.65, 0.72, 0.80)
+        helpLbl:SetPoint("TOPLEFT", 0, -22)
+        helpLbl:SetWidth(optWidth)
+        helpLbl:SetWordWrap(true)
+        helpLbl:SetJustifyV("TOP")
+        helpLbl:SetText(L[tooltipKey])
+
+        frame:Hide()
+        return {
+            frame = frame,
+            box = box,
+            curLbl = curLbl,
+            helpLbl = helpLbl,
+            capKey = capKey,
+        }
+    end
+
+    local spiritBlock = CreateOptionalTargetBlock("spiritTarget", "Optional Spirit Target (0 = no limit)", "Spirit target tooltip")
+    local spellDmgBlock = CreateOptionalTargetBlock("spellDamageTarget", "Optional Spell Damage Target (0 = no limit)", "Spell damage target tooltip")
+    local healingBlock = CreateOptionalTargetBlock("healingTarget", "Optional Healing Target (0 = no limit)", "Healing target tooltip")
+
+    local mechNote = CreateLabel(cfgContent, 9, 0.70, 0.75, 0.82)
+    mechNote:SetPoint("TOPLEFT", 12, -132)
+    mechNote:SetWidth(optWidth)
     mechNote:SetWordWrap(true)
     mechNote:SetJustifyV("TOP")
     mechNote:SetText(L["Automatic cap mechanics note"])
@@ -1896,6 +1934,23 @@ local function BuildCapsTab(parent)
     local SHIELD_CLASSES = {
         WARRIOR = true,
         PALADIN = true,
+        SHAMAN = true,
+    }
+
+    local SPELL_DAMAGE_CLASSES = {
+        MAGE = true,
+        WARLOCK = true,
+        PRIEST = true,
+        DRUID = true,
+        PALADIN = true,
+        SHAMAN = true,
+        HUNTER = true,
+    }
+
+    local HEALING_CLASSES = {
+        PALADIN = true,
+        PRIEST = true,
+        DRUID = true,
         SHAMAN = true,
     }
 
@@ -1965,6 +2020,10 @@ local function BuildCapsTab(parent)
             end
         elseif r.key == "SPIRIT" then
             return (rc.spiritTarget or 0) > 0 and ((cls ~= "WARRIOR" and cls ~= "ROGUE") or (w.SPIRIT or 0) > 0)
+        elseif r.key == "SPELL_DAMAGE" then
+            return (rc.spellDamageTarget or 0) > 0 and (SPELL_DAMAGE_CLASSES[cls] and true or false)
+        elseif r.key == "HEALING" then
+            return (rc.healingTarget or 0) > 0 and (HEALING_CLASSES[cls] and true or false)
         end
 
         return true
@@ -2101,7 +2160,7 @@ local function BuildCapsTab(parent)
         scaleLevelChk:SetCheckedState(scaleLvlOn)
         local lvlPct = math.floor((tonumber(rc.levelScaleFactor) or 1.0) * 100 + 0.5)
         scaleLevelChk.text:SetText(("%s (%d%%)"):format(L["Scale % stats by level (< 60)"], lvlPct))
-        FitText(scaleLevelChk.text, 332, 11)
+        FitText(scaleLevelChk.text, 318, 11)
 
         local extraY = 0
         if rc.anyResistWeighted then
@@ -2113,46 +2172,61 @@ local function BuildCapsTab(parent)
         end
 
         targetHdr:ClearAllPoints()
-        targetHdr:SetPoint("TOPLEFT", 12, -56 + extraY)
+        targetHdr:SetPoint("TOPLEFT", 12, -54 + extraY)
         for idx, btn in ipairs(targetButtons) do
             btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", 12 + (idx - 1) * 148, -73 + extraY)
+            btn:SetPoint("TOPLEFT", 12 + (idx - 1) * 148, -71 + extraY)
             btn:SetSelected(curMode == btn._targetMode, EMERALD)
         end
 
         hitModeHdr:ClearAllPoints()
-        hitModeHdr:SetPoint("TOPLEFT", 12, -106 + extraY)
+        hitModeHdr:SetPoint("TOPLEFT", 12, -104 + extraY)
         local curHitMode = (s.caps and s.caps.hitMode) or "auto"
         for idx, btn in ipairs(hitModeButtons) do
             btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", 12 + idx * 148, -102 + extraY)
+            btn:SetPoint("TOPLEFT", 12 + idx * 148, -100 + extraY)
             btn:SetSelected(curHitMode == btn._hitMode, EMERALD)
         end
 
-        spiritFrame:ClearAllPoints()
-        spiritFrame:SetPoint("TOPLEFT", 12, -132 + extraY)
-
-        -- Context-aware Spirit target visibility
+        -- Class-based Optional Target blocks (Spirit, Spell Damage, Healing)
         local cls = s.class or ns.class
         local showSpirit = (cls ~= "WARRIOR" and cls ~= "ROGUE") or ((w.SPIRIT or 0) > 0)
-        mechNote:ClearAllPoints()
-        if showSpirit then
-            spiritFrame:Show()
-            local spTarget = tonumber(s.caps and s.caps.spiritTarget) or 0
-            if not spiritBox:HasFocus() then
-                spiritBox:SetText(tostring(spTarget))
-            end
-            if spTarget > 0 then
-                spiritCurLbl:SetText(("%s %d"):format(L["Current:"], math.floor((st.spirit or 0) + 0.5)))
-                spiritCurLbl:Show()
+        local showSpellDmg = SPELL_DAMAGE_CLASSES[cls] and true or false
+        local showHealing = HEALING_CLASSES[cls] and true or false
+
+        local curY = -132 + extraY
+        local function LayoutTargetBlock(block, visible, liveValue)
+            if visible then
+                block.frame:Show()
+                block.frame:ClearAllPoints()
+                block.frame:SetPoint("TOPLEFT", 12, curY)
+                local h = math.max(46, 24 + math.max(22, ns.PlainNumber(block.helpLbl:GetStringHeight(), 22)))
+                block.frame:SetHeight(h)
+                local targetVal = tonumber(s.caps and s.caps[block.capKey]) or 0
+                if not block.box:HasFocus() then
+                    block.box:SetText(tostring(targetVal))
+                end
+                if targetVal > 0 then
+                    block.curLbl:SetText(("%s %d"):format(L["Current:"], math.floor((liveValue or 0) + 0.5)))
+                    block.curLbl:Show()
+                else
+                    block.curLbl:Hide()
+                end
+                curY = curY - h - 6
             else
-                spiritCurLbl:Hide()
+                block.frame:Hide()
             end
-            mechNote:SetPoint("TOPLEFT", spiritFrame, "BOTTOMLEFT", 0, -6)
-        else
-            spiritFrame:Hide()
-            mechNote:SetPoint("TOPLEFT", 12, -134 + extraY)
         end
+
+        LayoutTargetBlock(spiritBlock, showSpirit, st.spirit or 0)
+        LayoutTargetBlock(spellDmgBlock, showSpellDmg, ns.Caps:GetCurrentSpellDamageForScale(s, st))
+        LayoutTargetBlock(healingBlock, showHealing, st.healing or 0)
+
+        mechNote:ClearAllPoints()
+        mechNote:SetPoint("TOPLEFT", 12, curY)
+        local noteH = math.max(28, ns.PlainNumber(mechNote:GetStringHeight(), 28))
+        cfgContent:SetHeight(math.max(262, math.abs(curY) + noteH + 10))
+        cfgScroll:UpdateBounds()
     end
 
     return tab

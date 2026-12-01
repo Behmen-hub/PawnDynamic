@@ -19,6 +19,8 @@ Caps.DEFAULT_CAPS = {
     tankExpertiseMode = false,
     includeRaidResistBuff = false, -- Optional +60 Raid Resistance Buff offset
     spiritTarget = 0,         -- Optional manual sustain target for healers (0 = off)
+    spellDamageTarget = 0,    -- Optional manual spell damage target (0 = off)
+    healingTarget = 0,        -- Optional manual healing target (0 = off)
     mp5Target = 0,
 
     -- Internal mechanics constants (automatically resolved; no manual clutter)
@@ -79,6 +81,24 @@ local RESIST_ALIAS_TO_KEY = {
     ShadowResist = "SHADOW_RES",
     ArcaneResist = "ARCANE_RES",
     AllResist = "ALL_RES",
+}
+
+local SPELL_DAMAGE_SCHOOLS = {
+    { key = "HOLY_DAMAGE",   schoolIndex = 2 },
+    { key = "FIRE_DAMAGE",   schoolIndex = 3 },
+    { key = "NATURE_DAMAGE", schoolIndex = 4 },
+    { key = "FROST_DAMAGE",  schoolIndex = 5 },
+    { key = "SHADOW_DAMAGE", schoolIndex = 6 },
+    { key = "ARCANE_DAMAGE", schoolIndex = 7 },
+}
+
+local SPELL_DAMAGE_SCHOOL_SET = {
+    HOLY_DAMAGE = true,
+    FIRE_DAMAGE = true,
+    NATURE_DAMAGE = true,
+    FROST_DAMAGE = true,
+    SHADOW_DAMAGE = true,
+    ARCANE_DAMAGE = true,
 }
 
 -- Classic armor constant K for enemy level (playerLevel + targetOffset).
@@ -147,6 +167,8 @@ local function ReadEquippedGearSums()
         HIT = 0, CRIT = 0, HASTE = 0, EXPERTISE = 0,
         DEFENSE = 0, DODGE = 0, PARRY = 0, BLOCK = 0, BLOCK_VALUE = 0,
         ARMOR = 0, SPIRIT = 0, MP5 = 0, WEAPON_SKILL = 0,
+        SPELL_DAMAGE = 0, HEALING = 0,
+        HOLY_DAMAGE = 0, FIRE_DAMAGE = 0, NATURE_DAMAGE = 0, FROST_DAMAGE = 0, SHADOW_DAMAGE = 0, ARCANE_DAMAGE = 0,
         FIRE_RES = 0, FROST_RES = 0, NATURE_RES = 0, SHADOW_RES = 0, ARCANE_RES = 0,
         skillsBySubclass = {},
         wieldedSubclasses = {},
@@ -280,12 +302,29 @@ function Caps:GetCharacterStats()
     local kPlayer = Caps.ArmorConstantForEnemy(level)
     local armorDR = armor > 0 and (armor / (armor + kPlayer) * 100) or 0
 
-    -- Health & Sustain
+    -- Health, Sustain, Spell Power & Healing
     local healthMax = SafeCallNumber(_G.UnitHealthMax, "player") or 3000
     local spirit = SafeCallMulti(_G.UnitStat, 2, "player", 5) or gear.SPIRIT
     local intellect = SafeCallMulti(_G.UnitStat, 2, "player", 4) or 0
     local manaRegenCombat = SafeCallMulti(_G.GetManaRegen, 2) or 0
     local mp5 = math.max(gear.MP5, manaRegenCombat * 5)
+
+    local spellDamageSchools = {}
+    local minSchoolSP = nil
+    for i = 1, #SPELL_DAMAGE_SCHOOLS do
+        local sc = SPELL_DAMAGE_SCHOOLS[i]
+        local apiSP = SafeCallNumber(_G.GetSpellBonusDamage, sc.schoolIndex)
+        if apiSP ~= nil then
+            spellDamageSchools[sc.key] = math.max(0, apiSP)
+            if not minSchoolSP or apiSP < minSchoolSP then
+                minSchoolSP = apiSP
+            end
+        else
+            spellDamageSchools[sc.key] = (gear.SPELL_DAMAGE or 0) + (gear[sc.key] or 0)
+        end
+    end
+    local spellDamage = minSchoolSP ~= nil and math.max(0, minSchoolSP) or (gear.SPELL_DAMAGE or 0)
+    local healing = SafeCallNumber(_G.GetSpellBonusHealing) or (gear.HEALING or 0)
 
     -- Magic Resistances (UnitResistance includes gear, enchants, active buffs, flasks & jujus)
     local resistances = {}
@@ -330,6 +369,9 @@ function Caps:GetCharacterStats()
         spirit = spirit,
         intellect = intellect,
         mp5 = mp5,
+        spellDamage = spellDamage,
+        spellDamageSchools = spellDamageSchools,
+        healing = healing,
         dualWielding = gear.dualWielding,
         wieldedSubclasses = gear.wieldedSubclasses,
         resistances = resistances,
@@ -639,6 +681,26 @@ local EXPERTISE_DODGE_BY_OFFSET = {
     [3] = 6.5,
 }
 
+function Caps:GetCurrentSpellDamageForScale(scale, st)
+    st = st or self:GetCharacterStats()
+    local best = (st and st.spellDamage) or 0
+    local bestSchoolKey = nil
+    local w = scale and scale.weights
+    if w and st and st.spellDamageSchools then
+        for i = 1, #SPELL_DAMAGE_SCHOOLS do
+            local sc = SPELL_DAMAGE_SCHOOLS[i]
+            if (w[sc.key] or 0) > 0 then
+                local val = st.spellDamageSchools[sc.key] or 0
+                if val > best then
+                    best = val
+                    bestSchoolKey = sc.key
+                end
+            end
+        end
+    end
+    return best, bestSchoolKey
+end
+
 function Caps:GetResolvedCapsForLevel(scale)
     local st = self:GetCharacterStats()
     local caps = (scale and scale.caps) or Caps.DEFAULT_CAPS
@@ -712,6 +774,8 @@ function Caps:GetResolvedCapsForLevel(scale)
         hasteSoft = caps.hasteSoftCap or 50.0,
         hasteBeyond = caps.hasteBeyondFactor or 0.35,
         spiritTarget = caps.spiritTarget or 0,
+        spellDamageTarget = caps.spellDamageTarget or 0,
+        healingTarget = caps.healingTarget or 0,
         mp5Target = caps.mp5Target or 0,
         sustainBeyond = caps.sustainBeyondFactor or 0.25,
     }
@@ -835,6 +899,25 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
                     local base = math.max(0, st.spirit - oldVal)
                     effAmount = Caps.CurveSoft(base + rawAmount, rc.spiritTarget, rc.sustainBeyond)
                         - Caps.CurveSoft(base, rc.spiritTarget, rc.sustainBeyond)
+                    capped = effAmount < rawAmount - 0.001
+                elseif statKey == "SPELL_DAMAGE" and rc.spellDamageTarget > 0 then
+                    local charSP, schoolKey = self:GetCurrentSpellDamageForScale(scale, st)
+                    local oldSP = oldVal + (schoolKey and SumReplacedStat(replacedItems, schoolKey, useCurrent) or 0)
+                    local base = math.max(0, charSP - oldSP)
+                    effAmount = Caps.CurveSoft(base + rawAmount, rc.spellDamageTarget, rc.sustainBeyond)
+                        - Caps.CurveSoft(base, rc.spellDamageTarget, rc.sustainBeyond)
+                    capped = effAmount < rawAmount - 0.001
+                elseif SPELL_DAMAGE_SCHOOL_SET[statKey] and rc.spellDamageTarget > 0 then
+                    local charSchoolSP = (st.spellDamageSchools and st.spellDamageSchools[statKey]) or st.spellDamage or 0
+                    local oldSP = oldVal + SumReplacedStat(replacedItems, "SPELL_DAMAGE", useCurrent)
+                    local base = math.max(0, charSchoolSP - oldSP)
+                    effAmount = Caps.CurveSoft(base + rawAmount, rc.spellDamageTarget, rc.sustainBeyond)
+                        - Caps.CurveSoft(base, rc.spellDamageTarget, rc.sustainBeyond)
+                    capped = effAmount < rawAmount - 0.001
+                elseif statKey == "HEALING" and rc.healingTarget > 0 then
+                    local base = math.max(0, (st.healing or 0) - oldVal)
+                    effAmount = Caps.CurveSoft(base + rawAmount, rc.healingTarget, rc.sustainBeyond)
+                        - Caps.CurveSoft(base, rc.healingTarget, rc.sustainBeyond)
                     capped = effAmount < rawAmount - 0.001
                 elseif statKey == "MP5" and rc.mp5Target > 0 then
                     local base = math.max(0, st.mp5 - oldVal)
@@ -1078,7 +1161,7 @@ function Caps:GetLiveCapStatus(scale)
         statusText = hasteText,
     }
 
-    -- Optional Sustain Target (Spirit)
+    -- Optional Sustain / Spell Power / Healing Targets
     if rc.spiritTarget > 0 then
         local spState, spText = StatusState(st.spirit, nil, rc.spiritTarget)
         rows[#rows + 1] = {
@@ -1089,6 +1172,32 @@ function Caps:GetLiveCapStatus(scale)
             unit = "",
             state = spState,
             statusText = spText,
+        }
+    end
+    if rc.spellDamageTarget > 0 then
+        local curSP = self:GetCurrentSpellDamageForScale(scale, st)
+        local sdState, sdText = StatusState(curSP, nil, rc.spellDamageTarget)
+        rows[#rows + 1] = {
+            key = "SPELL_DAMAGE",
+            label = L["Spell damage"],
+            current = curSP,
+            cap = rc.spellDamageTarget,
+            unit = "",
+            state = sdState,
+            statusText = sdText,
+        }
+    end
+    if rc.healingTarget > 0 then
+        local curHeal = st.healing or 0
+        local healState, healText = StatusState(curHeal, nil, rc.healingTarget)
+        rows[#rows + 1] = {
+            key = "HEALING",
+            label = L["Healing"],
+            current = curHeal,
+            cap = rc.healingTarget,
+            unit = "",
+            state = healState,
+            statusText = healText,
         }
     end
 

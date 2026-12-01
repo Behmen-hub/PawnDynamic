@@ -211,23 +211,7 @@ end
 -- Available Stats Filtering (Strictly excludes irrelevant stats per Class & Role)
 ------------------------------------------------------------------------
 
-function PrioGen:GetAvailableStats(classToken, role)
-    classToken = classToken or ns.class or "WARRIOR"
-    if not self:IsRoleValidForClass(classToken, role) then
-        role = self:GetDefaultRoleForClass(classToken)
-    end
-
-    local ordered = {}
-    local allowed = {}
-
-    local function AddStat(statKey)
-        statKey = PrioGen.NormalizeStatKey(statKey)
-        if not allowed[statKey] and PrioGen.STAT_BUDGET_BASE[statKey] then
-            allowed[statKey] = true
-            ordered[#ordered + 1] = statKey
-        end
-    end
-
+local function CollectRoleStats(classToken, role, AddStat)
     if role == "TANK" then
         AddStat("STAMINA")
         AddStat("ARMOR")
@@ -365,6 +349,64 @@ function PrioGen:GetAvailableStats(classToken, role)
             AddStat("RANGED_DPS")
         end
     end
+end
+
+function PrioGen:GetAllClassStats(classToken, preferredRole)
+    classToken = classToken or ns.class or "WARRIOR"
+    local ordered = {}
+    local allowed = {}
+
+    local function AddStat(statKey)
+        statKey = PrioGen.NormalizeStatKey(statKey)
+        if not allowed[statKey] and PrioGen.STAT_BUDGET_BASE[statKey] then
+            allowed[statKey] = true
+            ordered[#ordered + 1] = statKey
+        end
+    end
+
+    if preferredRole and self:IsRoleValidForClass(classToken, preferredRole) then
+        CollectRoleStats(classToken, preferredRole, AddStat)
+    end
+    local roles = self:GetValidRolesForClass(classToken)
+    for i = 1, #roles do
+        if roles[i] ~= preferredRole then
+            CollectRoleStats(classToken, roles[i], AddStat)
+        end
+    end
+    if SHIELD_CLASSES[classToken] then
+        AddStat("DEFENSE")
+        AddStat("DODGE")
+        AddStat("BLOCK")
+        AddStat("BLOCK_VALUE")
+    end
+    for i = 1, #RESIST_KEYS do
+        AddStat(RESIST_KEYS[i])
+    end
+
+    return ordered, allowed
+end
+
+function PrioGen:GetAvailableStats(classToken, role, includeAllClassStats)
+    classToken = classToken or ns.class or "WARRIOR"
+    if not self:IsRoleValidForClass(classToken, role) then
+        role = self:GetDefaultRoleForClass(classToken)
+    end
+    if includeAllClassStats then
+        return self:GetAllClassStats(classToken, role)
+    end
+
+    local ordered = {}
+    local allowed = {}
+
+    local function AddStat(statKey)
+        statKey = PrioGen.NormalizeStatKey(statKey)
+        if not allowed[statKey] and PrioGen.STAT_BUDGET_BASE[statKey] then
+            allowed[statKey] = true
+            ordered[#ordered + 1] = statKey
+        end
+    end
+
+    CollectRoleStats(classToken, role, AddStat)
 
     for i = 1, #RESIST_KEYS do
         AddStat(RESIST_KEYS[i])
@@ -422,12 +464,12 @@ end
 -- Contextual Priority Derivation & Loading
 ------------------------------------------------------------------------
 
-function PrioGen:FilterPrioList(classToken, role, prioList)
+function PrioGen:FilterPrioList(classToken, role, prioList, allowAllClassStats)
     classToken = classToken or ns.class or "WARRIOR"
     if not self:IsRoleValidForClass(classToken, role) then
         role = self:GetDefaultRoleForClass(classToken)
     end
-    local _, allowedSet = self:GetAvailableStats(classToken, role)
+    local _, allowedSet = self:GetAvailableStats(classToken, role, allowAllClassStats)
     local out, seen = {}, {}
     if type(prioList) == "table" then
         for i = 1, #prioList do
@@ -464,7 +506,7 @@ function PrioGen:DerivePrioListFromWeights(classToken, role, weights, scale)
         return {}
     end
 
-    local _, allowedSet = self:GetAvailableStats(classToken, role)
+    local _, allowedSet = self:GetAllClassStats(classToken, role)
     local isTank = (role == "TANK") or (scale and (scale.isTank == true or scale.role == "TANK"))
 
     local defaultList = self:GetDefaultPrioList(classToken, role)
@@ -527,7 +569,7 @@ function PrioGen:ResolveInitialContext(selectedScale, mode)
     end
 
     if type(selectedScale.prioList) == "table" then
-        return curClass, curRole, self:FilterPrioList(curClass, curRole, selectedScale.prioList)
+        return curClass, curRole, self:FilterPrioList(curClass, curRole, selectedScale.prioList, true)
     end
 
     return curClass, curRole, self:DerivePrioListFromWeights(curClass, curRole, selectedScale.weights, selectedScale)
@@ -590,7 +632,7 @@ function PrioGen:CalculateWeights(classToken, role, prioList)
         role = self:GetDefaultRoleForClass(classToken)
     end
 
-    local _, allowedSet = self:GetAvailableStats(classToken, role)
+    local _, allowedSet = self:GetAllClassStats(classToken, role)
 
     -- Deduplicate prioList while filtering strictly to allowedSet
     local cleanPrio = {}

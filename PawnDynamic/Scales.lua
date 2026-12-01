@@ -472,6 +472,13 @@ local function MaterializeStarter(starterObj)
         end
     end
     local caps = CopyTable(starterObj.baseCaps)
+    if ns.Caps and ns.Caps.DEFAULT_CAPS then
+        for k, v in pairs(ns.Caps.DEFAULT_CAPS) do
+            if caps[k] == nil then
+                caps[k] = v
+            end
+        end
+    end
     if ov and type(ov.caps) == "table" then
         for capKey, val in pairs(ov.caps) do
             caps[capKey] = val
