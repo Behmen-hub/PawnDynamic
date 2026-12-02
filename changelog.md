@@ -4,6 +4,13 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [1.2.3-beta] - 2026-12-02
+### Changed
+* **Version Sync Release (GitHub & CurseForge):** Forward beta release `v1.2.3-beta` aligning GitHub and CurseForge packaging with the WoW: Forever Health-per-Stamina hotfix (`Caps.lua`: `HEALTH_PER_STAMINA = 15`, `ARMOR_TANK_REF_HEALTH = 8250`; tank starter `ARMOR` weights in `Scales.lua` unchanged).
+* Unified addon metadata version to `1.2.3-beta` in `PawnDynamic.toc` and `Core.lua`.
+
+---
+
 ## [1.2.2-beta] - 2026-12-02
 ### Added
 * **Stat Priority Generator – "Show all class stats" Checkbox (`PrioGenerator.lua`, `UI.lua`, all 10 `Locales\*.lua`):** Added an optional checkbox (disabled by default) directly above Column 1 (*Available stats*) that shows the union of all stats usable by the active class across all roles, while keeping class-foreign stats hidden and preserving already-selected Column 2 entries when unchecked.
