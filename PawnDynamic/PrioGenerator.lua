@@ -224,9 +224,6 @@ local function CollectRoleStats(classToken, role, AddStat)
         end
         AddStat("HIT")
         AddStat("EXPERTISE")
-        if classToken ~= "DRUID" then
-            AddStat("WEAPON_SKILL")
-        end
         AddStat("AGILITY")
         AddStat("STRENGTH")
         AddStat("ATTACK_POWER")
@@ -236,9 +233,6 @@ local function CollectRoleStats(classToken, role, AddStat)
         AddStat("CRIT")
         AddStat("HASTE")
         AddStat("MELEE_DPS")
-        if classToken ~= "DRUID" then
-            AddStat("MELEE_HIT")
-        end
         if classToken == "WARRIOR" then
             AddStat("RANGED_DPS")
         end
@@ -253,17 +247,11 @@ local function CollectRoleStats(classToken, role, AddStat)
         end
     elseif role == "MELEE" then
         AddStat("MELEE_DPS")
-        if classToken ~= "DRUID" then
-            AddStat("MELEE_HIT")
-        end
         if DUAL_WIELD_MELEE[classToken] then
             AddStat("OFFHAND_DPS")
         end
         AddStat("HIT")
         AddStat("EXPERTISE")
-        if classToken ~= "DRUID" then
-            AddStat("WEAPON_SKILL")
-        end
         AddStat("CRIT")
         AddStat("HASTE")
         AddStat("ATTACK_POWER")
@@ -295,7 +283,6 @@ local function CollectRoleStats(classToken, role, AddStat)
         end
     elseif role == "RANGED" then
         AddStat("RANGED_DPS")
-        AddStat("RANGED_HIT")
         AddStat("HIT")
         AddStat("EXPERTISE")
         AddStat("CRIT")
@@ -431,7 +418,7 @@ function PrioGen:GetDefaultPrioList(classToken, role)
         elseif classToken == "PALADIN" then
             return { "STAMINA", "DEFENSE", "ARMOR", "DODGE", "PARRY", "BLOCK", "BLOCK_VALUE", "SPELL_DAMAGE", "HIT", "INTELLECT" }
         else
-            return { "STAMINA", "DEFENSE", "ARMOR", "DODGE", "PARRY", "HIT", "EXPERTISE", "WEAPON_SKILL", "BLOCK", "STRENGTH" }
+            return { "STAMINA", "DEFENSE", "ARMOR", "DODGE", "PARRY", "HIT", "EXPERTISE", "BLOCK", "STRENGTH" }
         end
     elseif role == "MELEE" then
         if classToken == "ROGUE" or classToken == "HUNTER" then
@@ -737,7 +724,7 @@ function PrioGen:CalculateWeights(classToken, role, prioList)
                 sources.OFFHAND_DPS = "synergy"
             end
         end
-        if (baseWeights.MELEE_HIT or 0) <= 0 and allowedSet.MELEE_HIT then
+        if (baseWeights.MELEE_HIT or 0) <= 0 then
             local hitRatio = (classToken == "ROGUE" and 0.20) or (role == "TANK" and 0.08) or 0.15
             local roundedHit = RoundWeight(baseWeights.MELEE_DPS * hitRatio)
             if roundedHit > 0 then
@@ -746,7 +733,7 @@ function PrioGen:CalculateWeights(classToken, role, prioList)
             end
         end
     end
-    if (baseWeights.RANGED_DPS or 0) > 0 and role == "RANGED" and (baseWeights.RANGED_HIT or 0) <= 0 and allowedSet.RANGED_HIT then
+    if (baseWeights.RANGED_DPS or 0) > 0 and role == "RANGED" and (baseWeights.RANGED_HIT or 0) <= 0 then
         local roundedRHit = RoundWeight(baseWeights.RANGED_DPS * 0.25)
         if roundedRHit > 0 then
             finalWeights.RANGED_HIT = roundedRHit
@@ -770,9 +757,19 @@ function PrioGen:CalculateWeights(classToken, role, prioList)
         end
     end
 
-    -- Strictly strip any non-allowed or non-positive weight
+    -- Weapon skill background synergy (1 Weapon Skill = 0.4% Hit + 0.2 Expertise equivalents in Caps.lua)
+    if (role == "TANK" or role == "MELEE") and classToken ~= "DRUID" then
+        local wsVal = (finalWeights.HIT or 0) * 0.4 + (finalWeights.EXPERTISE or 0) * 0.2
+        local roundedWS = RoundWeight(wsVal)
+        if roundedWS > 0 then
+            finalWeights.WEAPON_SKILL = roundedWS
+            sources.WEAPON_SKILL = "synergy"
+        end
+    end
+
+    -- Strictly strip any non-allowed (except internal synergies) or non-positive weight
     for k, v in pairs(finalWeights) do
-        if not allowedSet[k] or v <= 0 then
+        if (not allowedSet[k] and sources[k] ~= "synergy") or v <= 0 then
             finalWeights[k] = nil
             sources[k] = nil
         end

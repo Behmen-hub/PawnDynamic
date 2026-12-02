@@ -4,6 +4,14 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [1.2.4-beta] - 2026-12-02
+### Changed
+* **Stat Priority Generator – Background Weapon Synergies (`PrioGenerator.lua`):** Removed `MELEE_HIT`, `RANGED_HIT`, and `WEAPON_SKILL` from selectable Stat Priority Generator lists (Column 1 including *"Show all class stats"*), default priority lists, and existing-profile derivation (`weights > 0` / saved `prioList`). All three remain active as automatic internal `[Synergy]` calculations (`MELEE_HIT` via `MELEE_DPS`, `RANGED_HIT` via `RANGED_DPS`, and `WEAPON_SKILL` via `0.4 * HIT + 0.2 * EXPERTISE` for non-Druid `TANK`/`MELEE` roles) and stay editable in the *Weights* tab and Pawn v1 import/export.
+* **Unambiguous Weapon Hit Damage Labels (all 10 `Locales\*.lua`):** Renamed `MELEE_HIT` and `RANGED_HIT` labels across all 10 client locales to clearly indicate average weapon damage per hit/shot (e.g., `enUS`: `Melee Damage / Hit (Avg)` / `Ranged Damage / Shot (Avg)`, `deDE`: `Nahkampfschaden / Schlag (Ø)` / `Fernkampfschaden / Schuss (Ø)`) to prevent confusion with Hit Chance `%`.
+* Updated addon metadata version to `1.2.4-beta` in `PawnDynamic.toc` and `Core.lua`.
+
+---
+
 ## [1.2.3-beta] - 2026-12-02
 ### Changed
 * **Version Sync Release (GitHub & CurseForge):** Forward beta release `v1.2.3-beta` aligning GitHub and CurseForge packaging with the WoW: Forever Health-per-Stamina hotfix (`Caps.lua`: `HEALTH_PER_STAMINA = 15`, `ARMOR_TANK_REF_HEALTH = 8250`; tank starter `ARMOR` weights in `Scales.lua` unchanged).
@@ -127,4 +135,3 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 ## [0.1.0] - 2026-11-13
 ### Added
 * **Initial Clean-Room Architecture (`PawnDynamic`):** Pure-Lua (zero XML) modular addon for WoW Classic Forever (`16001`) featuring `issecretvalue`-safe `Plain()` wrappers, two-tier generation caching, native `C_TooltipInfo` + multi-locale tooltip stat parser (`10` client locales), `C_Traits` / `C_ClassTalents` scanner, delta-based cap valuation, Pawn v1 import/export, ElvUI-style 6-tab UI, direct item compare, quest/loot arrows, and bag integration (Blizzard Bags, Bagnon, Baganator).
-```[cite: 2, 3]
