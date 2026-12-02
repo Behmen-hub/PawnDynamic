@@ -55,8 +55,9 @@ local RACIAL_WEAPON_SKILLS = {
     Troll = { [2] = 5, [16] = 5 },                  -- Bows, Thrown
 }
 
-local ARMOR_TANK_REF_HEALTH = 6000
+local ARMOR_TANK_REF_HEALTH = 8250
 local ARMOR_TANK_REF_ARMOR = 6000
+local HEALTH_PER_STAMINA = 15 -- WoW Classic Forever hotfix: 15 Health per Stamina above 20
 
 local RESIST_SCHOOLS = {
     { key = "FIRE_RES",   alias = "FireResist",   schoolIndex = 2, labelKey = "Fire resistance" },
@@ -112,7 +113,7 @@ function Caps.ArmorConstantForEnemy(enemyLevel)
 end
 
 local function ArmorWorthInStamina(health, armor, enemyLevel)
-    return health / (10 * (armor + Caps.ArmorConstantForEnemy(enemyLevel)))
+    return health / (HEALTH_PER_STAMINA * (armor + Caps.ArmorConstantForEnemy(enemyLevel)))
 end
 
 local function SafeCallNumber(fn, ...)

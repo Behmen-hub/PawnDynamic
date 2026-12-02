@@ -4,18 +4,25 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
-## [1.2.1-beta] - 2026-12-01
+## [1.2.2-beta] - 2026-12-02
 ### Added
-* **Stat Priority Generator – "Show all class stats" Checkbox (`PrioGenerator.lua`, `UI.lua`, all 10 `Locales\*.lua`):** Added an optional checkbox (disabled by default) directly above Column 1 (*Available stats*) that expands the list to the union of all stats usable by the active class across all its roles (for hybrid, farming, and mixed builds), while keeping class-foreign stats hidden and preserving already-selected Column 2 priority entries when unchecked.
-* **Optional Spell Damage & Healing Targets (`Caps.lua`, `Scales.lua`, `UI.lua`, all 10 `Locales\*.lua`):** Added two separate optional target fields (`spellDamageTarget` covering general spell damage + school damage, and `healingTarget`) defaulting to `0` (disabled). Displayed class-based in a dynamically sized scrollable configuration area (`cfgScroll`: Spell Damage for all mana/hybrid classes, Healing for all healing classes) with help text, mouseover tooltips, live status bars when `> 0`, and delta soft-cap downvaluation above the configured threshold.
-
-### Fixed
-* **Mount, Movement, Run & Swim Speed Excluded from `HASTE` (`Parser.lua`, all 10 `Locales\*.lua`):** Strictly excluded mount, movement, run, and swim speed tooltip lines (e.g., *Carrot on a Stick* / *Karotte am Stiel*) across all 10 client locales so non-combat speed effects are never parsed as combat `HASTE`.
-* **Combined & Split Spell Damage + Healing Parsing (`Parser.lua`, all 10 `Locales\*.lua`):** Parsed combined (`damage and healing done by magical spells and effects by up to X`) and split (`healing ... by up to X and damage ... by up to Y`) formulations accurately across all 10 locales, setting `SPELL_DAMAGE` and `HEALING` directly so `healingToDamageFallback` (`1/3`) only applies to pure healing items without explicit spell damage.
-* **Upgrade Detection Against Equipped `score == 0` Items (`Upgrades.lua`):** Replaced unconditional `blind` suppression on zero-score trinkets/relics with `IsUnscoreableZero` (`#unread > 0 or hasProcOrUse`), prioritized evaluable/empty slots in multi-slot comparisons (rings/trinkets), populated `replaceNote` for single-slot and 2H zero-score replacements, and ensured any usable item with `candidateScore > 0.01` replacing a `baselineScore <= 0` item is flagged as an upgrade (`+X points` without division by zero).
+* **Stat Priority Generator – "Show all class stats" Checkbox (`PrioGenerator.lua`, `UI.lua`, all 10 `Locales\*.lua`):** Added an optional checkbox (disabled by default) directly above Column 1 (*Available stats*) that shows the union of all stats usable by the active class across all roles, while keeping class-foreign stats hidden and preserving already-selected Column 2 entries when unchecked.
+* **Optional Spell Damage & Healing Targets (`Caps.lua`, `Scales.lua`, `UI.lua`, all 10 `Locales\*.lua`):** Added optional targets for Spell Damage (`spellDamageTarget`, incl. school damage) and Healing (`healingTarget`) defaulting to `0` (disabled), with class-based visibility in `UI.lua`, scrollable configuration panel (`cfgScroll`), mouseover tooltips, live status bars when `> 0`, and delta soft-cap downvaluation above the target.
 
 ### Changed
-* Fully synchronized all 10 client locales (`enUS`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`; `280 / 280` keys aligned).
+* **WoW: Forever Health-per-Stamina Hotfix (`Caps.lua`):** Updated `HEALTH_PER_STAMINA` from `10` to `15` and adjusted `ARMOR_TANK_REF_HEALTH` from `6000` to `8250` in `ArmorWorthInStamina` to match the Forever hotfix (15 HP per Stamina above 20, alongside up to +20% enemy damage) without double-penalizing Tank starter armor weights.
+* **Reverted Experimental Combat Freeze (`Caps.lua`, `Core.lua`):** Standard live/out-of-combat stat and aura evaluation remains active without combat freeze (known brief timing discrepancy when *Holy Shield* expires in combat, as documented in `Bugfix.md`).
+* Synchronized all 10 client locales (`280 / 280` keys aligned) and updated addon version to `1.2.2-beta` in `PawnDynamic.toc` and `Core.lua`.
+
+---
+
+## [1.2.1-beta] - 2026-11-28
+### Fixed
+* **Mount, Movement, Run & Swim Speed Excluded from `HASTE` (`Parser.lua`, all 10 `Locales\*.lua`):** Explicitly excluded mount, movement, run, and swim speed tooltip lines (e.g., Carrot on a Stick / Karotte am Stiel) across all 10 client locales so non-combat speed effects are never parsed as combat `HASTE`.
+* **Combined & Split Spell Damage + Healing Parsing (`Parser.lua`, all 10 `Locales\*.lua`):** Parsed combined (damage and healing done by magical spells and effects by up to X) and split (healing ... by up to X and damage ... by up to Y) formulations accurately across all 10 locales, setting `SPELL_DAMAGE` and `HEALING` directly so `healingToDamageFallback` (`1/3`) only applies to pure healing items with no explicit spell damage.
+* **Upgrade Detection Against Equipped `score == 0` Items (`Upgrades.lua`):** Replaced unconditional trinket/relic `blind` suppression with `IsUnscoreableZero` (checking actual `#unread > 0` or `hasProcOrUse`), prioritized evaluable/empty slots in multi-slot comparisons (rings/trinkets), populated `replaceNote` when replacing zero-score items in single-slot and 2H comparisons, and ensured any usable item with `candidateScore > 0.01` replacing a `baselineScore <= 0` item is cleanly flagged as an upgrade (+X points without division by zero, including tooltip note and bag/quest arrows).
+
+### Changed
 * Unified addon metadata version to `1.2.1-beta` in `PawnDynamic.toc` and `Core.lua`.
 
 ---
@@ -113,3 +120,4 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 ## [0.1.0] - 2026-11-13
 ### Added
 * **Initial Clean-Room Architecture (`PawnDynamic`):** Pure-Lua (zero XML) modular addon for WoW Classic Forever (`16001`) featuring `issecretvalue`-safe `Plain()` wrappers, two-tier generation caching, native `C_TooltipInfo` + multi-locale tooltip stat parser (`10` client locales), `C_Traits` / `C_ClassTalents` scanner, delta-based cap valuation, Pawn v1 import/export, ElvUI-style 6-tab UI, direct item compare, quest/loot arrows, and bag integration (Blizzard Bags, Bagnon, Baganator).
+```[cite: 2, 3]
