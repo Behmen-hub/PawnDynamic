@@ -4,6 +4,15 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [1.2.5-beta] - 2026-12-03
+### Fixed
+* **Stat Priority Generator – No Automatic Primary Attribute Synergies for Unselected Stats (`PrioGenerator.lua`):** Restricted primary attribute synergies (`STRENGTH`, `AGILITY`, `INTELLECT`) in `CalculateWeights` to apply only when the attribute is explicitly included in Column 2 (`prioList`, `direct > 0`). Omitted primary attributes now strictly remain `0`, preventing unselected stats (e.g., `AGILITY` on a Protection Paladin) from outweighing explicitly prioritized stats (e.g., `INTELLECT`). Background synergies for non-selectable weapon stats (`MELEE_HIT`, `RANGED_HIT`, `WEAPON_SKILL`, `OFFHAND_DPS`) and mandatory role baselines remain unchanged.
+
+### Changed
+* Updated addon metadata version to `1.2.5-beta` in `PawnDynamic.toc` and `Core.lua`.
+
+---
+
 ## [1.2.4-beta] - 2026-12-02
 ### Changed
 * **Stat Priority Generator – Background Weapon Synergies (`PrioGenerator.lua`):** Removed `MELEE_HIT`, `RANGED_HIT`, and `WEAPON_SKILL` from selectable Stat Priority Generator lists (Column 1 including *"Show all class stats"*), default priority lists, and existing-profile derivation (`weights > 0` / saved `prioList`). All three remain active as automatic internal `[Synergy]` calculations (`MELEE_HIT` via `MELEE_DPS`, `RANGED_HIT` via `RANGED_DPS`, and `WEAPON_SKILL` via `0.4 * HIT + 0.2 * EXPERTISE` for non-Druid `TANK`/`MELEE` roles) and stay editable in the *Weights* tab and Pawn v1 import/export.

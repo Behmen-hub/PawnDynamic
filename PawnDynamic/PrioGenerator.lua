@@ -698,16 +698,10 @@ function PrioGen:CalculateWeights(classToken, role, prioList)
     end
 
     for _, primKey in ipairs({ "AGILITY", "STRENGTH", "INTELLECT" }) do
-        if allowedSet[primKey] and syn[primKey] > 0 then
-            local direct = finalWeights[primKey] or 0
+        local direct = finalWeights[primKey] or 0
+        if direct > 0 and allowedSet[primKey] and syn[primKey] > 0 then
             local sVal = syn[primKey]
-            local combined
-            if direct > 0 then
-                combined = math.max(direct, sVal) + 0.15 * math.min(direct, sVal)
-            else
-                combined = sVal
-                sources[primKey] = "synergy"
-            end
+            local combined = math.max(direct, sVal) + 0.15 * math.min(direct, sVal)
             local rounded = RoundWeight(combined)
             if rounded > 0 then
                 finalWeights[primKey] = rounded
