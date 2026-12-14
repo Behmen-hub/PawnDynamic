@@ -608,7 +608,7 @@ locale.grammar = function(P)
     local skip = { "usa:", "equipaggiato:", "set:", "richiede", "classi:", "razze:", "integrità", "livello oggetto", "prezzo", "unico", "vincolato", "\"" }
     local words = {
         equip = "^equipaggia: (.+)$", classes = "^classi: (.+)$", set = "^%(%d+%) set",
-        setBonus = { "^%((%d+)%)%s*set%s*:%s*(.+)$" },
+        setBonus = { "^%((%d+)%)%s*set%s*:%s*(.+)$", "^set%s*%((%d+)%)%s*:%s*(.+)$" },
         range = { "^" .. NUM .. " %- " .. NUM .. " danni" }, flat = { "^" .. NUM .. " danni$" },
         dps = "%(?" .. NUM .. " danni al secondo", speed = "^velocità " .. NUM,
         negative = { "^riduce", "^diminuisce" }, also = { " e il tuo ", " e la tua ", " e i tuoi ", " e aumenta " }, plus = " e ", looseNumbers = true,

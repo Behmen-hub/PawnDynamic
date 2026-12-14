@@ -614,7 +614,7 @@ locale.grammar = function(P)
     local skip = { "사용 효과:", "발동 효과:", "세트:", "최소 요구", "직업:", "종족:", "내구도", "아이템 레벨", "판매 가격", "고유 아이템", "귀속", "\"" }
     local words = {
         equip = "^착용 효과: (.+)$", classes = "^직업: (.+)$", set = "^%(%d+%) 세트",
-        setBonus = { "^%((%d+)%)%s*세트[^:：]*[:：]%s*(.+)$" },
+        setBonus = { "^%((%d+)%)%s*세트[^:]*:%s*(.+)$", "^세트%s*%((%d+)%)%s*:%s*(.+)$" },
         range = { "^공격력 " .. NUM .. " %- " .. NUM }, flat = { "^공격력 " .. NUM .. "$" },
         dps = "%(초당 공격력 " .. NUM .. "%)", speed = "^공격 속도 " .. NUM,
         negative = { "^감소" }, also = ", ", plus = ", ", looseNumbers = false,

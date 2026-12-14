@@ -1267,6 +1267,10 @@ BiS.recipesList = {}
 BiS.recipeByID = {}
 BiS.pendingItems = {}
 BiS.hydrateTimerPending = false
+BiS.pendingSetItems = {}
+BiS.setRetryCounts = {}
+BiS.setRetryTimerPending = false
+local MAX_SET_RETRIES = 4
 
 local function GetActiveSources()
     if ns.Enchants and type(ns.Enchants.ACTIVE_SOURCES) == "table" then
@@ -1502,17 +1506,54 @@ function BiS:RequestItemLoad(itemID, budgetTable)
     pcall(RequestLoadItemDataByID, itemID)
 end
 
+function BiS:ScheduleSetRehydrate(itemID)
+    itemID = ns.PlainNumber(itemID)
+    if not itemID then
+        return
+    end
+    local tries = self.setRetryCounts[itemID] or 0
+    if tries >= MAX_SET_RETRIES then
+        return
+    end
+    self.setRetryCounts[itemID] = tries + 1
+    self.pendingSetItems[itemID] = true
+    if RequestLoadItemDataByID then
+        pcall(RequestLoadItemDataByID, itemID)
+    end
+    if not self.setRetryTimerPending then
+        self.setRetryTimerPending = true
+        ns.After(0.4, function()
+            BiS.setRetryTimerPending = false
+            local hadPending = false
+            for id in pairs(BiS.pendingSetItems) do
+                hadPending = true
+                BiS.pendingSetItems[id] = nil
+                if ns.Parser and ns.Parser.InvalidateItem then
+                    ns.Parser:InvalidateItem(id)
+                end
+            end
+            if hadPending then
+                ns:Fire("BIS_DATA_UPDATED")
+            end
+        end)
+    end
+end
+
 ns:RegisterEvent("GET_ITEM_INFO_RECEIVED", function(itemID, success)
     if not BiS.indexBuilt or not itemID then
         return
     end
     itemID = ns.PlainNumber(itemID)
-    if not itemID or not BiS.pendingItems[itemID] then
+    if not itemID or (not BiS.pendingItems[itemID] and not BiS.pendingSetItems[itemID]) then
         return
     end
     BiS.pendingItems[itemID] = nil
+    BiS.pendingSetItems[itemID] = nil
     if success == false then
         return
+    end
+    if ns.Parser and ns.Parser.InvalidateItem then
+        ns.Parser:InvalidateItem(itemID)
     end
     if not BiS.hydrateTimerPending then
         BiS.hydrateTimerPending = true
@@ -2796,10 +2837,21 @@ local function BuildSetBonusSummaryText(bonus)
     end
     local parts = {}
     if type(bonus.stats) == "table" and ns.Parser and ns.Parser.statLabels then
+        local resArc = bonus.stats.ARCANE_RES or 0
+        local resFire = bonus.stats.FIRE_RES or 0
+        local resFrost = bonus.stats.FROST_RES or 0
+        local resNature = bonus.stats.NATURE_RES or 0
+        local resShadow = bonus.stats.SHADOW_RES or 0
+        local sameAllRes = (resArc > 0 and resArc == resFire and resArc == resFrost and resArc == resNature and resArc == resShadow)
+        if sameAllRes then
+            parts[#parts + 1] = ("+%s %s"):format(ns.Format(resArc), L["All resistances"])
+        end
         for statKey, val in pairs(bonus.stats) do
             if type(val) == "number" and val ~= 0 then
-                local lbl = ns.Parser.statLabels[statKey] or statKey
-                parts[#parts + 1] = ("+%s %s"):format(ns.Format(val), lbl)
+                if not (sameAllRes and (statKey == "ARCANE_RES" or statKey == "FIRE_RES" or statKey == "FROST_RES" or statKey == "NATURE_RES" or statKey == "SHADOW_RES")) then
+                    local lbl = ns.Parser.statLabels[statKey] or statKey
+                    parts[#parts + 1] = ("+%s %s"):format(ns.Format(val), lbl)
+                end
             end
         end
         table.sort(parts)
@@ -2808,7 +2860,9 @@ local function BuildSetBonusSummaryText(bonus)
         return table.concat(parts, ", ")
     end
     if type(bonus.texts) == "table" and bonus.texts[1] then
-        return bonus.texts[1]
+        local txt = bonus.texts[1]:gsub("\239\188\154", ":"):gsub("\239\188\136", "("):gsub("\239\188\137", ")")
+        txt = txt:gsub("^%(%d+%)%s*[^:]+:%s*", ""):gsub("^[^:]+%s*%(%d+%)%s*:%s*", ""):gsub("^[Ss]et:%s*", "")
+        return ns.Trim(txt)
     end
     return ""
 end
@@ -2917,6 +2971,19 @@ function BiS:SimulateProfileStats(profile, scale, opts)
         end
     end
 
+    local function GetSetGroupKey(info)
+        if not info then
+            return nil
+        end
+        if info.setID and info.setID > 0 then
+            return "id:" .. tostring(info.setID)
+        end
+        if info.setName and info.setName ~= "" then
+            return "name:" .. info.setName
+        end
+        return nil
+    end
+
     --------------------------------------------------------------------
     -- Pass 1: Strip ALL currently equipped gear (slots 1..18) + set bonuses -> Naked Base
     --------------------------------------------------------------------
@@ -2954,10 +3021,14 @@ function BiS:SimulateProfileStats(profile, scale, opts)
             if (invSlot == 16 or invSlot == 17 or invSlot == 18) and eqInfo.classID == 2 and eqInfo.subclassID then
                 eqWieldedSubclasses[eqInfo.subclassID] = true
             end
-            if eqInfo.setName then
-                equippedSetCounts[eqInfo.setName] = (equippedSetCounts[eqInfo.setName] or 0) + 1
-                if eqInfo.setBonuses then
-                    equippedSetBonuses[eqInfo.setName] = equippedSetBonuses[eqInfo.setName] or eqInfo.setBonuses
+            if eqInfo.setPending and eqID then
+                self:ScheduleSetRehydrate(eqID)
+            end
+            local skey = GetSetGroupKey(eqInfo)
+            if skey then
+                equippedSetCounts[skey] = (equippedSetCounts[skey] or 0) + 1
+                if eqInfo.setBonuses and next(eqInfo.setBonuses) then
+                    equippedSetBonuses[skey] = equippedSetBonuses[skey] or eqInfo.setBonuses
                 end
             end
         end
@@ -3000,10 +3071,11 @@ function BiS:SimulateProfileStats(profile, scale, opts)
                     liveFlatHealth = liveFlatHealth + (stTbl.HEALTH or 0)
                     liveFlatMana = liveFlatMana + (stTbl.MANA or 0)
                 end
-                if lInfo.setName then
-                    liveSetCounts[lInfo.setName] = (liveSetCounts[lInfo.setName] or 0) + 1
-                    if lInfo.setBonuses then
-                        liveSetBonuses[lInfo.setName] = liveSetBonuses[lInfo.setName] or lInfo.setBonuses
+                local skey = GetSetGroupKey(lInfo)
+                if skey then
+                    liveSetCounts[skey] = (liveSetCounts[skey] or 0) + 1
+                    if lInfo.setBonuses and next(lInfo.setBonuses) then
+                        liveSetBonuses[skey] = liveSetBonuses[skey] or lInfo.setBonuses
                     end
                 end
             end
@@ -3118,6 +3190,7 @@ function BiS:SimulateProfileStats(profile, scale, opts)
     --------------------------------------------------------------------
     local bisStats = {}
     local bisSetCounts = {}
+    local bisSetNames = {}
     local bisSetMax = {}
     local bisSetBonuses = {}
     local bisWieldedSubclasses = {}
@@ -3167,11 +3240,20 @@ function BiS:SimulateProfileStats(profile, scale, opts)
                 elseif invSlot == 17 and plannedInfo.equipLoc == "INVTYPE_SHIELD" then
                     hasPlannedShield = true
                 end
-                if plannedInfo.setName then
-                    bisSetCounts[plannedInfo.setName] = (bisSetCounts[plannedInfo.setName] or 0) + 1
-                    bisSetMax[plannedInfo.setName] = bisSetMax[plannedInfo.setName] or plannedInfo.setMaxPieces
-                    if plannedInfo.setBonuses then
-                        bisSetBonuses[plannedInfo.setName] = bisSetBonuses[plannedInfo.setName] or plannedInfo.setBonuses
+                if plannedInfo.setPending then
+                    self:ScheduleSetRehydrate(plannedID)
+                elseif self.setRetryCounts[plannedID] then
+                    self.setRetryCounts[plannedID] = nil
+                end
+                local skey = GetSetGroupKey(plannedInfo)
+                if skey then
+                    bisSetCounts[skey] = (bisSetCounts[skey] or 0) + 1
+                    if plannedInfo.setName and plannedInfo.setName ~= "" then
+                        bisSetNames[skey] = bisSetNames[skey] or plannedInfo.setName
+                    end
+                    bisSetMax[skey] = bisSetMax[skey] or plannedInfo.setMaxPieces
+                    if plannedInfo.setBonuses and next(plannedInfo.setBonuses) then
+                        bisSetBonuses[skey] = bisSetBonuses[skey] or plannedInfo.setBonuses
                     end
                 end
             end
@@ -3210,9 +3292,10 @@ function BiS:SimulateProfileStats(profile, scale, opts)
 
     -- Active Set Bonuses strictly from planned BiS items
     local activeSetBonuses = {}
-    for setName, pCnt in pairs(bisSetCounts) do
-        local bonuses = bisSetBonuses[setName]
-        local maxP = bisSetMax[setName] or pCnt
+    for skey, pCnt in pairs(bisSetCounts) do
+        local bonuses = bisSetBonuses[skey]
+        local maxP = bisSetMax[skey] or pCnt
+        local displayName = bisSetNames[skey] or skey
         if type(bonuses) == "table" then
             for th, b in pairs(bonuses) do
                 if pCnt >= th then
@@ -3221,7 +3304,7 @@ function BiS:SimulateProfileStats(profile, scale, opts)
                     end
                     local txt = BuildSetBonusSummaryText(b)
                     activeSetBonuses[#activeSetBonuses + 1] = {
-                        name = setName,
+                        name = displayName,
                         count = pCnt,
                         max = maxP,
                         threshold = th,

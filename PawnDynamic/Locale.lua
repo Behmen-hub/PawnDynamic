@@ -301,7 +301,7 @@ function ns.BuildEnglishGrammar(P)
         equip = "^equip: (.+)$",
         classes = "^classes: (.+)$",
         set = "^%(%d+%) set",
-        setBonus = { "^%((%d+)%)%s*set%s*:%s*(.+)$" },
+        setBonus = { "^%((%d+)%)%s*set%s*:%s*(.+)$", "^set%s*%((%d+)%)%s*:%s*(.+)$" },
         range = { "^" .. NUM .. " %- " .. NUM .. " %a* ?damage" },
         flat = { "^" .. NUM .. " %a* ?damage$" },
         dps = "%(?" .. NUM .. " damage per second",

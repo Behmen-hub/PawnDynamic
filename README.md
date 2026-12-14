@@ -1,13 +1,13 @@
 # PawnDynamic
 
 **Author:** Behmen  
-**Version:** `2.0.0` (Stable Release)  
+**Version:** `2.0.1` (Stable Release)  
 **Target Client:** World of Warcraft: Classic Forever (Interface `16001`)  
 **License:** MIT License (100% clean-room Lua, no XML)
 
 **PawnDynamic** is a modern, dynamic gear evaluation, cap engine, and BiS planning addon suite for **WoW Classic Forever**. It combines classic Pawn-style profile management, Pawn-v1 import/export, and account-wide backup/sync with an automatic delta-based cap engine, equipment-set & dual-spec snapshots, a Stat Priority Generator, a dedicated Enchant Advisor, an interactive 17-slot BiS Planner + floating Checklist, and the bundled `LoadOnDemand` **`PawnDynamic_Data`** database module.
 
-> **Localization Status (`v2.0.0`):** `enUS` and `deDE` are verified in-game. Eight additional client locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included (`516 / 516` keys, `ParityErrors=0`) and welcome community refinement via `/pd dump`.
+> **Localization Status (`v2.0.1`):** `enUS` and `deDE` are verified in-game. Eight additional client locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included (`516 / 516` keys, `ParityErrors=0`) and welcome community refinement via `/pd dump`.
 
 ---
 
@@ -46,7 +46,7 @@
 ---
 
 ## Installation
-1. Download the latest release ZIP (`PawnDynamic-v2.0.0.zip`) from **[CurseForge](https://www.curseforge.com/wow/addons/pawndynamic)** or **[GitHub Releases](https://github.com/Behmen-hub/PawnDynamic/releases)** *(do not download the raw source repository)*.
+1. Download the latest release ZIP (`PawnDynamic-v2.0.1.zip`) from **[CurseForge](https://www.curseforge.com/wow/addons/pawndynamic)** or **[GitHub Releases](https://github.com/Behmen-hub/PawnDynamic/releases)** *(do not download the raw source repository)*.
 2. Extract **both** folders (`PawnDynamic` and `PawnDynamic_Data`) directly into your AddOns directory:
    * `...\World of Warcraft\_forever_\Interface\AddOns\PawnDynamic`
    * `...\World of Warcraft\_forever_\Interface\AddOns\PawnDynamic_Data` *(LoadOnDemand database module required only when opening the BiS Planner or Checklist)*

@@ -4,6 +4,18 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [2.0.1] - 2026-12-14
+### Fixed
+* **BiS Planner & Tooltip Parser – Set Bonus Detection & Async Re-Hydration (`Parser.lua`, `BiSPlanner.lua`, `UI.lua`, `Locale.lua`, all 10 `Locales\*.lua`):**
+  * **`Parser.lua`:** Read `setID` (16th return value of `GetItemInfo`) with `C_Item.GetItemSetInfo` / `GetItemSetInfo` name fallback, added automatic `GameTooltip:SetHyperlink` (`forceScan = true`) fallback when a set item's tooltip lacks parsed set bonuses, prevented permanent caching of incomplete set items (`setPending = true`), added full cross-link-variant cache invalidation (`Parser:InvalidateItem`), split multi-line `C_TooltipInfo` strings (`\n`), hardened language-independent `MatchSetBonus` matching before `SKIP_PREFIX`, and cleaned up duplicate `(N) Set:` prefixes in `/pd debug`.
+  * **`BiSPlanner.lua`:** Added automatic delayed set re-hydration (`ScheduleSetRehydrate`, max 4 retries at `0.4s`) and `GET_ITEM_INFO_RECEIVED` parser cache invalidation, switched set grouping in Pass 1 & Pass 2 of `SimulateProfileStats` primarily to `setID` (`GetSetGroupKey`, with `setName` fallback), and compacted identical all-school resistance set bonuses in `BuildSetBonusSummaryText`.
+  * **`Locales\*.lua` & `UI.lua`:** Hardened `WORDS.setBonus` patterns across all 10 client locales (`Set (N): ...`, full-width punctuation normalization), added German resistance phrasing mappings (`allen widerstandsarten` / `alle widerstände` / `allen widerständen` for `+5 zu allen Widerstandsarten.`), and fixed threshold display under `ATTRIBUTES & SET BONUSES` in the BiS Planner center panel.
+
+### Changed
+* Updated addon metadata version to `2.0.1` across `PawnDynamic.toc`, `PawnDynamic_Data.toc`, and `Core.lua`.
+
+---
+
 ## [2.0.0] - 2026-12-14
 ### Added
 * **BiS / Gear Planner (`BiSPlanner.lua`, `UI.lua`):** Full 17-slot Paperdoll planner (without 3D model) supporting multiple named BiS profiles per character (create, duplicate, rename, delete via localized confirmation keyword), live planned stats & cap simulation from naked character baseline + planned BiS gear/enchants/set bonuses (Health `15 HP/Sta`, Mana `15 Mana/Int`, Agility/Intellect crit & dodge scaling), role-based Cap-Priority highlighting (`glow`), slot-anchored Item & Enchant Picker (`PickerArrow.tga` with automatic main-window Auto-Shift at screen edges), 7 source category filters (including `Vendor` for Pix Xizzix & event vendors), live text search, quick actions (*Use equipped item*, *Clear slot*, *Paste link*), 1:n auto-derived + manual required recipes sub-tab, and a compact SavedVariables Tooltip Index (`bisTooltipIndex`) for item/recipe/boss tooltips without loading `PawnDynamic_Data`.

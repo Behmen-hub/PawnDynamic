@@ -612,7 +612,7 @@ locale.grammar = function(P)
     local skip = { "使用：", "擊中時可能：", "套裝：", "需要", "職業：", "種族：", "耐久度", "物品等級", "售價", "唯一", "拾取後綁定", "裝備後綁定", "\"" }
     local words = {
         equip = "^裝備：(.+)$", classes = "^職業：(.+)$", set = "^%(%d+%) 套裝",
-        setBonus = { "^%((%d+)%)%s*套裝%s*[:：]%s*(.+)$" },
+        setBonus = { "^%((%d+)%)%s*套裝%s*:%s*(.+)$", "^套裝%s*%((%d+)%)%s*:%s*(.+)$" },
         range = { "^" .. NUM .. " %- " .. NUM .. "點.*傷害" }, flat = { "^" .. NUM .. "點.*傷害$" },
         dps = "%(每秒傷害" .. NUM .. "%)", speed = "^速度 " .. NUM,
         negative = { "^降低", "^減少" }, also = "，並", plus = "和", looseNumbers = false,

@@ -560,22 +560,39 @@ local function ScanTooltipLines(itemString)
     return #lines > 0 and lines or nil
 end
 
-local function ReadTooltipLines(itemString)
-    if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+local function ReadTooltipLines(itemString, forceScan)
+    if not forceScan and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
         local ok, data = pcall(C_TooltipInfo.GetHyperlink, itemString)
         local source = ok and type(data) == "table" and ns.Plain(data.lines)
         if type(source) == "table" and #source > 0 then
             local lines = {}
             for i = 1, #source do
                 local line = source[i]
-                local leftText = ns.PlainText(line.leftText)
+                local rawLeft = ns.PlainText(line.leftText)
                 local rightText = ns.PlainText(line.rightText)
-                lines[#lines + 1] = {
-                    left = leftText,
-                    right = rightText,
-                    red = ColorIsRed(line.leftColor) or (rightText and ColorIsRed(line.rightColor)) or false,
-                    colored = type(line.leftColor) == "table",
-                }
+                local isRed = ColorIsRed(line.leftColor) or (rightText and ColorIsRed(line.rightColor)) or false
+                local isColored = type(line.leftColor) == "table"
+                if rawLeft and rawLeft:find("\n", 1, true) then
+                    local first = true
+                    for sub in (rawLeft:gsub("\r", "") .. "\n"):gmatch("([^\n]*)\n") do
+                        if sub ~= "" or first then
+                            lines[#lines + 1] = {
+                                left = sub,
+                                right = first and rightText or nil,
+                                red = isRed,
+                                colored = isColored,
+                            }
+                            first = false
+                        end
+                    end
+                else
+                    lines[#lines + 1] = {
+                        left = rawLeft,
+                        right = rightText,
+                        red = isRed,
+                        colored = isColored,
+                    }
+                end
             end
             if #lines > 0 then
                 return lines
@@ -692,28 +709,88 @@ local function StripColors(text)
     return ns.Trim(text)
 end
 
-local function MatchSetBonus(cleanText)
+local function NormalizeSetPunctuation(str)
+    if type(str) ~= "string" then
+        return ""
+    end
+    return str:gsub("\239\188\154", ":"):gsub("\239\188\136", "("):gsub("\239\188\137", ")")
+end
+
+local SET_COLON_PREFIXES = {
+    ["set:"] = true,
+    ["ensemble:"] = true,
+    ["conjunto:"] = true,
+    ["комплект:"] = true,
+    ["세트:"] = true,
+    ["套装:"] = true,
+    ["套裝:"] = true,
+}
+
+local function IsNonSetColonLine(normText)
+    if WORDS.classes and normText:match(WORDS.classes) then
+        return true
+    end
+    if WORDS.equip and normText:match(WORDS.equip) then
+        return true
+    end
+    for j = 1, #SKIP_PREFIX do
+        local p = NormalizeSetPunctuation(SKIP_PREFIX[j])
+        if not SET_COLON_PREFIXES[p] and StartsWith(normText, p) then
+            return true
+        end
+    end
+    return false
+end
+
+local function MatchSetBonus(cleanText, inSetContext)
     if type(cleanText) ~= "string" or cleanText == "" then
         return nil
     end
+    local norm = NormalizeSetPunctuation(cleanText)
     local pats = WORDS.setBonus
     if type(pats) == "string" then
-        local thresh, body = cleanText:match(pats)
+        local thresh, body = norm:match(pats)
+        if thresh and body then
+            return tonumber(thresh), ns.Trim(body)
+        end
+        thresh, body = cleanText:match(pats)
         if thresh and body then
             return tonumber(thresh), ns.Trim(body)
         end
     elseif type(pats) == "table" then
         for i = 1, #pats do
-            local thresh, body = cleanText:match(pats[i])
+            local thresh, body = norm:match(pats[i])
+            if thresh and body then
+                return tonumber(thresh), ns.Trim(body)
+            end
+            thresh, body = cleanText:match(pats[i])
             if thresh and body then
                 return tonumber(thresh), ns.Trim(body)
             end
         end
     end
-    if WORDS.set and cleanText:match(WORDS.set) then
-        local thresh, body = cleanText:match("^%((%d+)%)%s*[^:：]+[:：]%s*(.+)$")
+    if WORDS.set and (norm:match(WORDS.set) or cleanText:match(WORDS.set)) then
+        local thresh, body = norm:match("^%((%d+)%)%s*[^:]+:%s*(.+)$")
+        if not thresh then
+            thresh, body = norm:match("^[^:]+%s*%((%d+)%)%s*:%s*(.+)$")
+        end
         if thresh and body then
             return tonumber(thresh), ns.Trim(body)
+        end
+    end
+    if inSetContext then
+        local thresh, body = norm:match("^%((%d+)%)%s*[^:]+:%s*(.+)$")
+        if not thresh then
+            thresh, body = norm:match("^[^:]+%s*%((%d+)%)%s*:%s*(.+)$")
+        end
+        if thresh and body then
+            return tonumber(thresh), ns.Trim(body)
+        end
+        if not IsNonSetColonLine(norm) then
+            local singleBody = norm:match("^[^:]+:%s*(.+)$")
+            if singleBody and ns.Trim(singleBody) ~= "" then
+                return 0, ns.Trim(singleBody)
+            end
         end
     end
     return nil
@@ -749,8 +826,8 @@ local function IsUniqueLine(text)
     return false
 end
 
-local function ParseTooltipIntoPayload(itemString, equipLoc)
-    local lines = ReadTooltipLines(itemString)
+local function ParseTooltipIntoPayload(itemString, equipLoc, forceScan)
+    local lines = ReadTooltipLines(itemString, forceScan)
     if not lines or #lines <= 1 then
         return nil
     end
@@ -770,7 +847,8 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
     }
     local classNames = ClassNamesForPlayer()
     local isSetBlock = false
-    local candidateSetName, candidateSetMax
+    local candidateSetName, candidateSetCur, candidateSetMax
+    local unnumberedBonuses = nil
 
     for i = 2, #lines do
         local line = lines[i]
@@ -783,17 +861,19 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
 
         local rawClean = line.left and StripColors(line.left)
         if rawClean and rawClean ~= "" and not isSetBlock then
-            local sName, curStr, maxStr = rawClean:match("^(.-)%s*[%(（](%d+)/(%d+)[%)）]%s*$")
+            local normRaw = NormalizeSetPunctuation(rawClean)
+            local sName, curStr, maxStr = normRaw:match("^(.-)%s*%((%d+)%s*/%s*(%d+)%)%s*$")
             local curP, maxP = tonumber(curStr), tonumber(maxStr)
             if sName and sName ~= "" and maxP and maxP >= 2 and maxP <= 12 and curP and curP <= maxP and not sName:find(":", 1, true) then
                 candidateSetName = ns.Trim(sName)
+                candidateSetCur = curP
                 candidateSetMax = maxP
             end
         end
 
         local text = line.left and Parser:CleanLine(line.left)
         if text and text ~= "" then
-            local setThresh, setBody = MatchSetBonus(text)
+            local setThresh, setBody = MatchSetBonus(text, candidateSetName ~= nil)
             if setThresh or (WORDS.set and text:match(WORDS.set)) then
                 isSetBlock = true
                 if candidateSetName and not payload.setName then
@@ -801,17 +881,30 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
                     payload.setMaxPieces = candidateSetMax
                 end
                 if setThresh and setBody and setBody ~= "" then
-                    payload.setBonuses = payload.setBonuses or {}
-                    local entry = payload.setBonuses[setThresh]
-                    if not entry then
+                    local entry
+                    if setThresh > 0 then
+                        payload.setBonuses = payload.setBonuses or {}
+                        entry = payload.setBonuses[setThresh]
+                        if not entry then
+                            entry = {
+                                threshold = setThresh,
+                                stats = {},
+                                texts = {},
+                                unread = {},
+                                hasProc = false,
+                            }
+                            payload.setBonuses[setThresh] = entry
+                        end
+                    else
                         entry = {
-                            threshold = setThresh,
+                            threshold = 0,
                             stats = {},
                             texts = {},
                             unread = {},
                             hasProc = false,
                         }
-                        payload.setBonuses[setThresh] = entry
+                        unnumberedBonuses = unnumberedBonuses or {}
+                        unnumberedBonuses[#unnumberedBonuses + 1] = entry
                     end
                     entry.texts[#entry.texts + 1] = rawClean or line.left
                     local bodyText = (WORDS.equip and setBody:match(WORDS.equip)) or setBody
@@ -820,8 +913,10 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
                     if next(bonusPayload.stats) then
                         MergeParsedStats(entry.stats, bonusPayload.stats)
                     end
-                    if not parsedBonus then
+                    if not parsedBonus or not next(bonusPayload.stats) then
                         entry.hasProc = true
+                    end
+                    if not parsedBonus then
                         entry.unread[#entry.unread + 1] = rawClean or line.left
                     end
                 end
@@ -862,6 +957,29 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
         local speed = right and ((WORDS.speed and right:match(WORDS.speed)) or (WORDS.speedAlt and right:match(WORDS.speedAlt)))
         if speed then
             payload.speed = tonumber(speed)
+        end
+    end
+
+    if unnumberedBonuses then
+        payload.setBonuses = payload.setBonuses or {}
+        local k = #unnumberedBonuses
+        for idx = 1, k do
+            local ub = unnumberedBonuses[idx]
+            local th
+            if candidateSetCur and candidateSetCur > 0 then
+                if k == 1 then
+                    th = (candidateSetCur >= 2) and 2 or 1
+                else
+                    th = math.floor(2 + (idx - 1) * math.max(0, candidateSetCur - 2) / (k - 1) + 0.5)
+                end
+            else
+                th = candidateSetMax or (idx + 1)
+            end
+            while payload.setBonuses[th] do
+                th = th + 1
+            end
+            ub.threshold = th
+            payload.setBonuses[th] = ub
         end
     end
 
@@ -912,6 +1030,18 @@ end
 
 local GetItemInfo = C_Item and C_Item.GetItemInfo or _G.GetItemInfo
 local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant or _G.GetItemInfoInstant
+local GetItemSetInfo = (C_Item and C_Item.GetItemSetInfo) or _G.GetItemSetInfo
+
+local function GetItemSetNameSafe(setID)
+    if not setID or setID <= 0 or type(GetItemSetInfo) ~= "function" then
+        return nil
+    end
+    local ok, name = pcall(GetItemSetInfo, setID)
+    if ok then
+        return ns.PlainText(name)
+    end
+    return nil
+end
 
 local cache = {}
 local cacheCount = 0
@@ -925,6 +1055,23 @@ function Parser:Wipe()
     cacheOrder = {}
     cacheHead = 1
     cacheTail = 0
+end
+
+function Parser:InvalidateItem(itemID)
+    itemID = ns.PlainNumber(itemID)
+    if not itemID then
+        return
+    end
+    local prefix = "item:" .. tostring(itemID)
+    local prefixColon = prefix .. ":"
+    for k in pairs(cache) do
+        if k == prefix or k:sub(1, #prefixColon) == prefixColon then
+            cache[k] = nil
+            if cacheCount > 0 then
+                cacheCount = cacheCount - 1
+            end
+        end
+    end
 end
 
 local function EvictOldestCacheEntries(countToEvict)
@@ -971,7 +1118,7 @@ function Parser:Get(link)
         return false
     end
 
-    local name, itemLink, quality, itemLevel, minLevel, _, _, _, _, itemTexture, sellPrice = GetItemInfo(fullString)
+    local name, itemLink, quality, itemLevel, minLevel, _, _, _, _, itemTexture, sellPrice, _, _, _, _, rawSetID = GetItemInfo(fullString)
     name = ns.PlainText(name)
     if not name then
         if C_Item and C_Item.RequestLoadItemDataByID then
@@ -980,10 +1127,26 @@ function Parser:Get(link)
         return nil
     end
 
+    local setID = ns.PlainNumber(rawSetID)
+    if setID and setID <= 0 then
+        setID = nil
+    end
+
     local basePayload = ParseTooltipIntoPayload(baseString, equipLoc)
     if not basePayload then
         return nil
     end
+
+    local hasSetBonuses = basePayload.setBonuses and next(basePayload.setBonuses) ~= nil
+    if setID and not hasSetBonuses then
+        local scanPayload = ParseTooltipIntoPayload(baseString, equipLoc, true)
+        if scanPayload and scanPayload.setBonuses and next(scanPayload.setBonuses) ~= nil then
+            basePayload = scanPayload
+            hasSetBonuses = true
+        end
+    end
+    local resolvedSetName = basePayload.setName or (setID and GetItemSetNameSafe(setID)) or nil
+    local setPending = (setID ~= nil and not hasSetBonuses)
 
     local currentPayload = basePayload
     local isEnchanted = (fullString ~= baseString)
@@ -1016,9 +1179,11 @@ function Parser:Get(link)
         colored = basePayload.colored,
         hasProcOrUse = basePayload.hasProcOrUse,
         isUnique = basePayload.isUnique or false,
-        setName = basePayload.setName,
+        setID = setID,
+        setName = resolvedSetName,
         setMaxPieces = basePayload.setMaxPieces,
         setBonuses = basePayload.setBonuses,
+        setPending = setPending,
 
         -- Base (unenchanted) stats
         stats = basePayload.stats,
@@ -1041,13 +1206,15 @@ function Parser:Get(link)
         currentMaxDamage = currentPayload.maxDamage,
     }
 
-    if cacheCount >= 900 then
-        EvictOldestCacheEntries(200)
+    if not setPending then
+        if cacheCount >= 900 then
+            EvictOldestCacheEntries(200)
+        end
+        cache[cacheKey] = info
+        cacheCount = cacheCount + 1
+        cacheTail = cacheTail + 1
+        cacheOrder[cacheTail] = cacheKey
     end
-    cache[cacheKey] = info
-    cacheCount = cacheCount + 1
-    cacheTail = cacheTail + 1
-    cacheOrder[cacheTail] = cacheKey
     return info
 end
 
@@ -1067,6 +1234,10 @@ function Parser:DebugItem(link)
     local full = self.FullItemString(link)
     if full then
         cache[full] = nil
+        local dbgID = full:match("^item:(%-?%d+)")
+        if dbgID then
+            self:InvalidateItem(dbgID)
+        end
     end
 
     local info = self:Get(link)
@@ -1109,8 +1280,9 @@ function Parser:DebugItem(link)
             ns.Print("  |cffffaa40Unread Equip:|r", u)
         end
     end
-    if info.setName or info.setBonuses then
-        ns.Print(("  |cff00d1ffSet:|r %s (%s)"):format(tostring(info.setName or "?"), tostring(info.setMaxPieces or "?")))
+    if info.setID or info.setName or info.setBonuses then
+        local pendingTag = info.setPending and " [loading set data...]" or ""
+        ns.Print(("  |cff00d1ffSet:|r %s (%s)%s"):format(tostring(info.setName or "?"), tostring(info.setMaxPieces or "?"), pendingTag))
         if info.setBonuses then
             local thresholds = {}
             for th in pairs(info.setBonuses) do
@@ -1124,7 +1296,20 @@ function Parser:DebugItem(link)
                     parts[#parts + 1] = ("%s +%s"):format(self.statLabels[k] or k, ns.Format(v))
                 end
                 table.sort(parts)
-                local summary = #parts > 0 and table.concat(parts, ", ") or (b.texts and table.concat(b.texts, " | ")) or "proc/special"
+                local summary
+                if #parts > 0 then
+                    summary = table.concat(parts, ", ")
+                elseif b.texts and #b.texts > 0 then
+                    local cleanedTexts = {}
+                    for ti = 1, #b.texts do
+                        local t = NormalizeSetPunctuation(b.texts[ti])
+                        t = t:gsub("^%(%d+%)%s*[^:]+:%s*", ""):gsub("^[^:]+%s*%(%d+%)%s*:%s*", ""):gsub("^[Ss]et:%s*", "")
+                        cleanedTexts[#cleanedTexts + 1] = ns.Trim(t)
+                    end
+                    summary = table.concat(cleanedTexts, " | ")
+                else
+                    summary = "proc/special"
+                end
                 ns.Print(("    (%d) %s"):format(th, summary))
             end
         end
