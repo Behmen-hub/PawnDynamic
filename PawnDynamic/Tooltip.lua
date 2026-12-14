@@ -14,6 +14,8 @@ local WATCHED = {
 }
 
 local addedTooltips = setmetatable({}, { __mode = "k" })
+local addedBiSItemTooltips = setmetatable({}, { __mode = "k" })
+local addedUnitTooltips = setmetatable({}, { __mode = "k" })
 local trainerTries = {}
 local RETRY_DELAY, MAX_TRIES = 0.5, 4
 
@@ -71,6 +73,8 @@ local function ResetTooltipBorder(tooltip)
     end
     if tooltip.NineSlice and tooltip.NineSlice.SetBorderColor then
         pcall(tooltip.NineSlice.SetBorderColor, tooltip.NineSlice, 1, 1, 1, 1)
+    elseif tooltip.SetBackdropBorderColor then
+        pcall(tooltip.SetBackdropBorderColor, tooltip, 1, 1, 1, 1)
     end
 end
 
@@ -176,6 +180,41 @@ local function AddScoreLines(tooltip, link, worn, wornSlot)
     return true
 end
 
+local function ExtractItemID(link, data)
+    if type(link) == "string" then
+        local idStr = link:match("item:(%d+)")
+        if idStr then
+            return tonumber(idStr)
+        end
+    end
+    if type(data) == "table" then
+        local id = ns.PlainNumber(data.id)
+        if id and id > 0 then
+            return id
+        end
+    end
+    return nil
+end
+
+local function AddBiSItemLine(tooltip, itemID, scoreAdded)
+    if not tooltip or not itemID or itemID <= 0 or addedBiSItemTooltips[tooltip] then
+        return false
+    end
+    local idx = ns.char and ns.char.bisTooltipIndex
+    local items = idx and idx.items
+    local entry = items and items[itemID]
+    if type(entry) ~= "table" or type(entry.profiles) ~= "table" or #entry.profiles == 0 then
+        return false
+    end
+    if not scoreAdded and ns.options and ns.options.blankLine then
+        tooltip:AddLine(" ")
+    end
+    local lbl = entry.isRecipe and L["BiS Recipe:"] or L["BiS Target:"]
+    tooltip:AddLine("|cff00d1ff" .. lbl .. "|r " .. table.concat(entry.profiles, ", "), 0.90, 0.94, 0.98, true)
+    addedBiSItemTooltips[tooltip] = true
+    return true
+end
+
 local function OnTooltipItem(tooltip, data)
     if not ns.ready or not ns.options then
         return
@@ -189,7 +228,66 @@ local function OnTooltipItem(tooltip, data)
         return
     end
     local worn, wornSlot = ShowsWornItem(tooltip, link)
-    AddScoreLines(tooltip, link, worn, wornSlot)
+    local scoreAdded = AddScoreLines(tooltip, link, worn, wornSlot)
+    AddBiSItemLine(tooltip, ExtractItemID(link, data), scoreAdded == true)
+end
+
+local function OnTooltipUnit(tooltip, data)
+    if not ns.ready or not tooltip or addedUnitTooltips[tooltip] then
+        return
+    end
+    local tName = tooltip.GetName and tooltip:GetName()
+    if tName and not WATCHED[tName] then
+        return
+    end
+    local idx = ns.char and ns.char.bisTooltipIndex
+    local npcs = idx and idx.npcs
+    if type(npcs) ~= "table" then
+        return
+    end
+
+    local guid = type(data) == "table" and ns.PlainText(data.guid) or nil
+    if not guid and tooltip.GetUnit then
+        local okU, _, unit = pcall(tooltip.GetUnit, tooltip)
+        if okU and unit and type(_G.UnitGUID) == "function" then
+            local okG, rawGuid = pcall(_G.UnitGUID, unit)
+            if okG then
+                guid = ns.PlainText(rawGuid)
+            end
+        end
+    end
+    if not guid then
+        return
+    end
+
+    local unitType, npcIdStr = guid:match("^([^-]+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)")
+    if (unitType ~= "Creature" and unitType ~= "Vehicle") or not npcIdStr then
+        return
+    end
+    local npcID = tonumber(npcIdStr)
+    local entries = npcID and npcs[npcID]
+    if type(entries) ~= "table" or #entries == 0 then
+        return
+    end
+
+    if ns.options and ns.options.blankLine then
+        tooltip:AddLine(" ")
+    end
+    local gfn = (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
+    for _, e in ipairs(entries) do
+        if type(e) == "table" then
+            local displayName = nil
+            if e.itemID and type(gfn) == "function" then
+                local ok, n = pcall(gfn, e.itemID)
+                if ok then
+                    displayName = ns.PlainText(n)
+                end
+            end
+            displayName = displayName or e.itemName or ("Item #" .. tostring(e.itemID or 0))
+            tooltip:AddLine(("|cff00d1ff" .. L["BiS Drop (%s):"] .. "|r %s"):format(e.profile or "", displayName), 0.90, 0.94, 0.98, true)
+        end
+    end
+    addedUnitTooltips[tooltip] = true
 end
 
 ------------------------------------------------------------------------
@@ -283,7 +381,10 @@ local function OnDialogueUIItem(tooltip, itemID, itemLink)
     if not link then
         return false
     end
-    return AddScoreLines(tooltip, link, ns.Upgrades:IsWorn(link)) == true
+    local scoreAdded = AddScoreLines(tooltip, link, ns.Upgrades:IsWorn(link)) == true
+    local resolvedID = ns.PlainNumber(itemID) or ExtractItemID(link)
+    local bisAdded = AddBiSItemLine(tooltip, resolvedID, scoreAdded) == true
+    return scoreAdded or bisAdded
 end
 
 local function HookDialogueUI()
@@ -313,6 +414,11 @@ function Tooltip:Init()
     local handler = ns.Safe(OnTooltipItem)
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, handler)
+        if Enum.TooltipDataType.Unit then
+            TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, ns.Safe(OnTooltipUnit))
+        elseif GameTooltip and GameTooltip.HookScript then
+            GameTooltip:HookScript("OnTooltipSetUnit", ns.Safe(OnTooltipUnit))
+        end
         hookMode = "TooltipDataProcessor"
     else
         for name in pairs(WATCHED) do
@@ -322,6 +428,9 @@ function Tooltip:Init()
                 hookMode = "OnTooltipSetItem"
             end
         end
+        if GameTooltip and GameTooltip.HookScript then
+            GameTooltip:HookScript("OnTooltipSetUnit", ns.Safe(OnTooltipUnit))
+        end
     end
 
     for name in pairs(WATCHED) do
@@ -329,6 +438,8 @@ function Tooltip:Init()
         if tt and tt.HookScript then
             tt:HookScript("OnTooltipCleared", function(self)
                 addedTooltips[self] = nil
+                addedBiSItemTooltips[self] = nil
+                addedUnitTooltips[self] = nil
                 ResetTooltipBorder(self)
             end)
         end

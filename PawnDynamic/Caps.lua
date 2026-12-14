@@ -255,9 +255,21 @@ function Caps:GetCharacterStats()
     local apiSpellHit = (crSpell or 0) + (modSpell or 0)
     local spellHit = hasSpellAPI and apiSpellHit or (gear.HIT + fallbackTalents.spellHit)
 
-    -- Crit & Haste
+    -- Crit & Haste (read spell crit across all magic schools 2..7)
     local crit = SafeCallNumber(_G.GetCritChance) or gear.CRIT
-    local spellCrit = SafeCallNumber(_G.GetSpellCritChance, 2) or crit
+    local spellCritSchools = {}
+    local maxSpellCrit = nil
+    for i = 1, #SPELL_DAMAGE_SCHOOLS do
+        local sc = SPELL_DAMAGE_SCHOOLS[i]
+        local scVal = SafeCallNumber(_G.GetSpellCritChance, sc.schoolIndex)
+        if scVal ~= nil then
+            spellCritSchools[sc.key] = scVal
+            if not maxSpellCrit or scVal > maxSpellCrit then
+                maxSpellCrit = scVal
+            end
+        end
+    end
+    local spellCrit = maxSpellCrit or SafeCallNumber(_G.GetSpellCritChance, 2) or crit
     local haste = SafeCallNumber(_G.GetCombatRatingBonus, 18) or gear.HASTE
 
     -- Expertise
@@ -303,8 +315,9 @@ function Caps:GetCharacterStats()
     local kPlayer = Caps.ArmorConstantForEnemy(level)
     local armorDR = armor > 0 and (armor / (armor + kPlayer) * 100) or 0
 
-    -- Health, Sustain, Spell Power & Healing
+    -- Health, Mana, Sustain, Spell Power & Healing
     local healthMax = SafeCallNumber(_G.UnitHealthMax, "player") or 3000
+    local manaMax = SafeCallNumber(_G.UnitPowerMax, "player", 0) or 0
     local spirit = SafeCallMulti(_G.UnitStat, 2, "player", 5) or gear.SPIRIT
     local intellect = SafeCallMulti(_G.UnitStat, 2, "player", 4) or 0
     local manaRegenCombat = SafeCallMulti(_G.GetManaRegen, 2) or 0
@@ -353,6 +366,7 @@ function Caps:GetCharacterStats()
         weaponSkillExpEquiv = weaponSkillExpEquiv,
         crit = crit,
         spellCrit = spellCrit,
+        spellCritSchools = spellCritSchools,
         haste = haste,
         expertise = expertise,
         effectiveExpertise = expertise + weaponSkillExpEquiv,
@@ -367,6 +381,7 @@ function Caps:GetCharacterStats()
         armor = armor,
         armorDR = armorDR,
         healthMax = healthMax,
+        manaMax = manaMax,
         spirit = spirit,
         intellect = intellect,
         mp5 = mp5,
@@ -464,8 +479,9 @@ function Caps:GetLevelScalingFactor(scale, level)
     return math.min(1.0, math.max(0.1, level / 60))
 end
 
-function Caps:GetEffectiveWeights(scale, opts)
-    local st = self:GetCharacterStats()
+function Caps:GetEffectiveWeights(scale, opts, ctx)
+    ctx = ctx or self:GetEffectiveContextForScale(scale)
+    local st = ctx.stats or self:GetCharacterStats()
     local caps = scale.caps or Caps.DEFAULT_CAPS
     local level = st.level
     local baseWeights = scale.weights or {}
@@ -485,9 +501,15 @@ function Caps:GetEffectiveWeights(scale, opts)
         weights.ALL_RES = nil
     end
 
-    if caps.useTalents ~= false and scale.class == ns.class and scale.specKey and ns.Talents then
-        local talentAdds = ns.Talents:GetStatWeightAdditions(scale.class, scale.specKey)
-        for statKey, delta in pairs(talentAdds) do
+    local effSpecKey = scale.specKey or (ns.Talents and ns.Talents.ResolveSpecKey and ns.Talents:ResolveSpecKey(scale))
+    if caps.useTalents ~= false and scale.class == ns.class and effSpecKey then
+        local talentAdds
+        if ctx.isFrozen and ctx.talentAdds then
+            talentAdds = ctx.talentAdds
+        elseif ns.Talents then
+            talentAdds = ns.Talents:GetStatWeightAdditions(scale.class, effSpecKey)
+        end
+        for statKey, delta in pairs(talentAdds or {}) do
             weights[statKey] = (weights[statKey] or 0) + delta
         end
     end
@@ -661,7 +683,7 @@ end
 local HIT_CAPS_BY_OFFSET = {
     [0] = { physical = 5.0, spell = 4.0, dwWhite = 24.0 },
     [2] = { physical = 6.0, spell = 6.0, dwWhite = 25.0 },
-    [3] = { physical = 8.0, spell = 17.0, dwWhite = 27.0 },
+    [3] = { physical = 8.0, spell = 17.0, dwWhite = 27.0 }, -- Classic Forever removed the 1% spell miss floor -> 17.0% boss spell hit cap
 }
 
 local DEFENSE_BONUS_BY_OFFSET = {
@@ -702,8 +724,275 @@ function Caps:GetCurrentSpellDamageForScale(scale, st)
     return best, bestSchoolKey
 end
 
-function Caps:GetResolvedCapsForLevel(scale)
-    local st = self:GetCharacterStats()
+function Caps:GetCurrentSpellCritForScale(scale, st)
+    st = st or self:GetCharacterStats()
+    local best = (st and st.spellCrit) or (st and st.crit) or 0
+    local w = scale and scale.weights
+    if w and st and st.spellCritSchools then
+        local matchedBest = nil
+        for i = 1, #SPELL_DAMAGE_SCHOOLS do
+            local sc = SPELL_DAMAGE_SCHOOLS[i]
+            if (w[sc.key] or 0) > 0 then
+                local val = st.spellCritSchools[sc.key]
+                if val ~= nil and (not matchedBest or val > matchedBest) then
+                    matchedBest = val
+                end
+            end
+        end
+        if matchedBest ~= nil then
+            return matchedBest
+        end
+    end
+    return best
+end
+
+------------------------------------------------------------------------
+-- Equipment-Set & Dual-Spec Snapshot Mode (Out-of-Combat Capture & Freeze)
+------------------------------------------------------------------------
+
+local function DeepCopyValue(val)
+    if type(val) ~= "table" then
+        return val
+    end
+    local out = {}
+    for k, v in pairs(val) do
+        out[k] = DeepCopyValue(v)
+    end
+    return out
+end
+
+function Caps:IsBindingActive(binding)
+    if not binding or binding.mode ~= "SNAPSHOT" then
+        return false
+    end
+    if not ns.Talents or not ns.Talents.GetSpecAndSetInfo then
+        return false
+    end
+    local info = ns.Talents:GetSpecAndSetInfo()
+    local setMatched = false
+    for _, eq in ipairs(info.sets or {}) do
+        local nameMatch = binding.setName and eq.name == binding.setName
+        local idMatch = binding.setID and eq.setID == binding.setID
+        if nameMatch or idMatch then
+            if eq.isEquipped or ((eq.numItems or 0) > 0 and (eq.numEquipped or 0) >= eq.numItems) then
+                setMatched = true
+            end
+            break
+        end
+    end
+    if not setMatched then
+        return false
+    end
+
+    if binding.talentGroup and info.activeTalentGroup then
+        if info.activeTalentGroup ~= binding.talentGroup then
+            return false
+        end
+    elseif binding.configID and info.activeConfigID and binding.configID ~= info.activeConfigID then
+        return false
+    elseif binding.primaryTreeIndex and binding.primaryTreeIndex > 0
+        and info.primaryTreeIndex and info.primaryTreeIndex > 0
+        and binding.primaryTreeIndex ~= info.primaryTreeIndex then
+        return false
+    end
+    return true
+end
+
+function Caps:CaptureSnapshotForScale(scale)
+    if not scale or not scale.id then
+        return false
+    end
+    if type(_G.InCombatLockdown) == "function" and ns.Plain(_G.InCombatLockdown()) then
+        return false
+    end
+
+    local binding = ns.Scales and ns.Scales:GetProfileBinding(scale.id)
+    local liveStats = self:GetCharacterStats()
+    local snapStats = DeepCopyValue(liveStats)
+
+    -- Strip temporary active combat buffs (Holy Shield, Shield Block) from snapshot base stats
+    if ns.Talents and ns.Talents.GetActiveCombatBuffDeductions then
+        local deduct = ns.Talents:GetActiveCombatBuffDeductions()
+        if deduct and (deduct.block or 0) > 0 then
+            snapStats.block = math.max(0, (snapStats.block or 0) - deduct.block)
+            snapStats.avoidanceBase = (snapStats.bossMiss or 0) + (snapStats.dodge or 0) + (snapStats.parry or 0) + snapStats.block
+        end
+    end
+
+    local slotLinks = {}
+    for slot = 1, 18 do
+        local link = ns.PlainText(GetInventoryItemLink and GetInventoryItemLink("player", slot))
+        if link then
+            slotLinks[slot] = link
+        end
+    end
+
+    local talentAdds = {}
+    local effSpecKey = scale.specKey or (ns.Talents and ns.Talents.ResolveSpecKey and ns.Talents:ResolveSpecKey(scale))
+    if ns.Talents and ns.Talents.GetStatWeightAdditions and scale.class == ns.class and effSpecKey then
+        talentAdds = DeepCopyValue(ns.Talents:GetStatWeightAdditions(scale.class, effSpecKey))
+    end
+
+    local unbuffedOffsets = { meleeHit = 0, rangedHit = 0, spellHit = 0, block = 0, notes = {} }
+    if ns.Talents and ns.Talents.GetUnbuffedProfileOffsets then
+        unbuffedOffsets = DeepCopyValue(ns.Talents:GetUnbuffedProfileOffsets(scale, snapStats.gear, snapStats.rawAPIs))
+    end
+
+    local liveResistBuff = {}
+    if ns.Talents and ns.Talents.GetRaidResistBuffOffsets then
+        local _, liveMap = ns.Talents:GetRaidResistBuffOffsets(scale)
+        liveResistBuff = liveMap or {}
+    end
+
+    local resistOffsets, resistBuffLive = {}, {}
+    local includeResist = scale.caps and (scale.caps.includeRaidResistBuff == true)
+    for i = 1, #RESIST_SCHOOLS do
+        local rk = RESIST_SCHOOLS[i].key
+        if liveResistBuff[rk] and snapStats.resistances and snapStats.resistances[rk] then
+            local gearFloor = (snapStats.gear and snapStats.gear[rk]) or 0
+            snapStats.resistances[rk] = math.max(gearFloor, snapStats.resistances[rk] - 60)
+        end
+        if includeResist then
+            resistOffsets[rk] = 60
+        end
+        resistBuffLive[rk] = false
+    end
+
+    local ssInfo = (ns.Talents and ns.Talents.GetSpecAndSetInfo and ns.Talents:GetSpecAndSetInfo()) or {}
+    local resolvedSpecLabel = ssInfo.specLabel or (binding and binding.specLabel)
+    if binding then
+        if not binding.talentGroup and ssInfo.activeTalentGroup then
+            binding.talentGroup = ssInfo.activeTalentGroup
+        end
+        if ns.Talents and ns.Talents.FormatSpecLabel then
+            resolvedSpecLabel = ns.Talents:FormatSpecLabel(binding.talentGroup, resolvedSpecLabel)
+        end
+        binding.specLabel = resolvedSpecLabel
+        if ssInfo.activeConfigID then
+            binding.configID = ssInfo.activeConfigID
+        end
+        if ssInfo.primaryTreeIndex then
+            binding.primaryTreeIndex = ssInfo.primaryTreeIndex
+        end
+    end
+    local snap = {
+        version = 1,
+        level = snapStats.level,
+        capturedAt = (type(_G.time) == "function") and ns.PlainNumber(_G.time(), 0) or 0,
+        specLabel = resolvedSpecLabel,
+        setName = binding and binding.setName,
+        stats = snapStats,
+        slotLinks = slotLinks,
+        talentAdds = talentAdds,
+        profileOffsets = unbuffedOffsets,
+        resistOffsets = resistOffsets,
+        resistBuffLive = resistBuffLive,
+    }
+    if ns.Scales and ns.Scales.SetProfileSnapshot then
+        ns.Scales:SetProfileSnapshot(scale.id, snap)
+    end
+    return true, snap
+end
+
+function Caps:UpdateSnapshots()
+    if type(_G.InCombatLockdown) == "function" and ns.Plain(_G.InCombatLockdown()) then
+        return
+    end
+    if not ns.char or type(ns.char.profileBindings) ~= "table" or not ns.Scales then
+        return
+    end
+    for scaleID, binding in pairs(ns.char.profileBindings) do
+        if binding and binding.mode == "SNAPSHOT" and self:IsBindingActive(binding) then
+            local scale = ns.Scales:Get(scaleID)
+            if scale then
+                self:CaptureSnapshotForScale(scale)
+            end
+        end
+    end
+end
+
+function Caps:GetEffectiveContextForScale(scale)
+    local liveStats = self:GetCharacterStats()
+    if not scale or not scale.id or not ns.Scales or not ns.Scales.GetProfileBinding then
+        return {
+            mode = "LIVE",
+            stats = liveStats,
+            snapshotLevel = liveStats.level,
+            currentLevel = liveStats.level,
+            isFrozen = false,
+            levelMismatch = false,
+        }
+    end
+
+    local binding = ns.Scales:GetProfileBinding(scale.id)
+    if not binding or binding.mode ~= "SNAPSHOT" then
+        return {
+            mode = "LIVE",
+            stats = liveStats,
+            snapshotLevel = liveStats.level,
+            currentLevel = liveStats.level,
+            isFrozen = false,
+            levelMismatch = false,
+        }
+    end
+
+    local active = self:IsBindingActive(binding)
+    local snap = ns.Scales.GetProfileSnapshot and ns.Scales:GetProfileSnapshot(scale.id)
+    if active then
+        if not snap and not (type(_G.InCombatLockdown) == "function" and ns.Plain(_G.InCombatLockdown())) then
+            self:CaptureSnapshotForScale(scale)
+            snap = ns.Scales:GetProfileSnapshot(scale.id)
+        end
+        return {
+            mode = "SNAPSHOT",
+            stats = liveStats,
+            snapshotLevel = (snap and snap.level) or liveStats.level,
+            currentLevel = liveStats.level,
+            isActive = true,
+            isFrozen = false,
+            levelMismatch = false,
+            binding = binding,
+            snap = snap,
+        }
+    end
+
+    if snap and snap.stats then
+        local snapLv = snap.level or liveStats.level
+        return {
+            mode = "SNAPSHOT",
+            stats = snap.stats,
+            slotLinks = snap.slotLinks,
+            talentAdds = snap.talentAdds,
+            profileOffsets = snap.profileOffsets,
+            resistOffsets = snap.resistOffsets,
+            resistBuffLive = snap.resistBuffLive,
+            snapshotLevel = snapLv,
+            currentLevel = liveStats.level,
+            isActive = false,
+            isFrozen = true,
+            levelMismatch = (liveStats.level > snapLv),
+            binding = binding,
+            snap = snap,
+        }
+    end
+
+    return {
+        mode = "SNAPSHOT",
+        stats = liveStats,
+        snapshotLevel = liveStats.level,
+        currentLevel = liveStats.level,
+        isActive = false,
+        isFrozen = false,
+        isPending = true,
+        levelMismatch = false,
+        binding = binding,
+        snap = nil,
+    }
+end
+
+function Caps:GetResolvedCapsForLevel(scale, ctx)
+    ctx = ctx or self:GetEffectiveContextForScale(scale)
+    local st = ctx.stats or self:GetCharacterStats()
     local caps = (scale and scale.caps) or Caps.DEFAULT_CAPS
     local level = st.level
     local hitKind = self:ResolveHitKind(scale)
@@ -734,14 +1023,21 @@ function Caps:GetResolvedCapsForLevel(scale)
     local _, anyResistWeighted = self:GetWeightedResistanceSchools(scale)
     local resistOffsets = {}
     local resistBuffLive = {}
-    if (anyResistWeighted or caps.includeRaidResistBuff == true)
+    if ctx.isFrozen then
+        resistOffsets = ctx.resistOffsets or {}
+        resistBuffLive = ctx.resistBuffLive or {}
+    elseif (anyResistWeighted or caps.includeRaidResistBuff == true)
         and ns.Talents and ns.Talents.GetRaidResistBuffOffsets then
         resistOffsets, resistBuffLive = ns.Talents:GetRaidResistBuffOffsets(scale)
     end
 
     -- Active talent & combat buff offsets (never double-counted with live sheet APIs)
     local offsets = { meleeHit = 0, rangedHit = 0, spellHit = 0, block = 0, notes = {} }
-    if caps.useTalents ~= false and ns.Talents and ns.Talents.GetProfileOffsets then
+    if ctx.isFrozen then
+        if caps.useTalents ~= false and ctx.profileOffsets then
+            offsets = ctx.profileOffsets
+        end
+    elseif caps.useTalents ~= false and ns.Talents and ns.Talents.GetProfileOffsets then
         offsets = ns.Talents:GetProfileOffsets(scale, st.gear, st.rawAPIs)
     end
 
@@ -816,13 +1112,14 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
     local itemSpeed = (useCurrent and newInfo.currentSpeed) or newInfo.speed
     local itemSkills = (useCurrent and newInfo.currentSkills) or newInfo.skills
 
-    if replacedItems == nil and opts.allowSelfSubtract ~= false and ns.Upgrades and ns.Upgrades:IsWorn(newInfo.link) then
+    if replacedItems == nil and opts.allowSelfSubtract ~= false and ns.Upgrades and ns.Upgrades:IsWorn(newInfo.link, scale) then
         replacedItems = { newInfo }
     end
 
-    local weights = self:GetEffectiveWeights(scale, opts)
-    local st = self:GetCharacterStats()
-    local rc = self:GetResolvedCapsForLevel(scale)
+    local ctx = self:GetEffectiveContextForScale(scale)
+    local weights = self:GetEffectiveWeights(scale, opts, ctx)
+    local st = ctx.stats or self:GetCharacterStats()
+    local rc = self:GetResolvedCapsForLevel(scale, ctx)
 
     local totalScore = 0
     local rawScore = 0
@@ -989,16 +1286,35 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
         local w = weights.WEAPON_SKILL
         for subID, val in pairs(itemSkills) do
             if st.wieldedSubclasses[subID] or (newInfo.classID == 2 and newInfo.subclassID == subID) then
-                local ep = val * w
-                rawScore = rawScore + ep
-                totalScore = totalScore + ep
+                local effVal = val
+                local capped = false
+                if not ignoreCaps and val > 0 then
+                    local baseHitWithoutOld = math.max(0,
+                        (rc.hitKind == "ranged" and st.effectiveRangedHit or st.effectiveMeleeHit)
+                        + ((rc.hitKind == "ranged" and rc.hitOffsets.rangedHit or rc.hitOffsets.meleeHit) or 0)
+                        - SumReplacedStat(replacedItems, "HIT", useCurrent))
+                    local baseExpWithoutOld = math.max(0, st.effectiveExpertise - SumReplacedStat(replacedItems, "EXPERTISE", useCurrent))
+                    local wsHitEquiv = val * 0.4
+                    local wsExpEquiv = val * 0.2
+                    local effHitFrac = (wsHitEquiv > 0) and ((Caps.CurveHit(baseHitWithoutOld + wsHitEquiv, rc.hitHard, rc.dwSoftCap, rc.dwBeyond, rc.dwHard)
+                        - Caps.CurveHit(baseHitWithoutOld, rc.hitHard, rc.dwSoftCap, rc.dwBeyond, rc.dwHard)) / wsHitEquiv) or 0
+                    local effExpFrac = (wsExpEquiv > 0) and ((Caps.CurveExpertise(baseExpWithoutOld + wsExpEquiv, rc.expDodge, rc.expTank, rc.expParry, rc.expTankFactor)
+                        - Caps.CurveExpertise(baseExpWithoutOld, rc.expDodge, rc.expTank, rc.expParry, rc.expTankFactor)) / wsExpEquiv) or 0
+                    local capFactor = math.min(1.0, math.max(0.20, 0.20 + 0.55 * effHitFrac + 0.25 * effExpFrac))
+                    effVal = val * capFactor
+                    capped = (capFactor < 0.999)
+                end
+                local rawEP = val * w
+                local effEP = effVal * w
+                rawScore = rawScore + rawEP
+                totalScore = totalScore + effEP
                 contributions.WEAPON_SKILL = {
                     rawAmount = val,
-                    effectiveAmount = val,
+                    effectiveAmount = effVal,
                     weight = w,
-                    rawEP = ep,
-                    effectiveEP = ep,
-                    capped = false,
+                    rawEP = rawEP,
+                    effectiveEP = effEP,
+                    capped = capped,
                 }
             end
         end
@@ -1032,8 +1348,9 @@ end
 ------------------------------------------------------------------------
 
 function Caps:GetLiveCapStatus(scale)
-    local st = self:GetCharacterStats()
-    local rc = self:GetResolvedCapsForLevel(scale)
+    local ctx = self:GetEffectiveContextForScale(scale)
+    local st = ctx.stats or self:GetCharacterStats()
+    local rc = self:GetResolvedCapsForLevel(scale, ctx)
     local rows = {}
 
     local function StatusState(current, capZero, capReduced)
@@ -1236,5 +1553,12 @@ function Caps:GetLiveCapStatus(scale)
         end
     end
 
-    return rows, st, rc
+    return rows, st, rc, ctx
+end
+
+function Caps:Init()
+    ns:On("REFRESH", function()
+        self:UpdateSnapshots()
+    end)
+    self:UpdateSnapshots()
 end

@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: |cff00d1ffPawn|r|cffffffffDynamic|r Data
+## Notes: LoadOnDemand item, source, and recipe database for PawnDynamic.
+## Author: Behmen
+## Version: 2.0.0
+## IconTexture: Interface\AddOns\PawnDynamic\Media\Icon
+## Dependencies: PawnDynamic
+## LoadOnDemand: 1
+
+Data_Dungeons.lua
+Data_Raids.lua
+Data_Quests_World.lua
+Data_Vendors_PvP.lua
+Data_Crafting.lua

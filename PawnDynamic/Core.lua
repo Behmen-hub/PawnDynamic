@@ -5,7 +5,7 @@ local ADDON_NAME, ns = ...
 _G.PawnDynamic = ns
 
 ns.name = ADDON_NAME
-ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "1.2.5-beta"
+ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "2.0.0"
 
 ------------------------------------------------------------------------
 -- Generation & State Flags
@@ -336,6 +336,31 @@ function ns:InitDB()
     if type(char.visibleScales) ~= "table" then
         char.visibleScales = {}
     end
+    if type(char.profileBindings) ~= "table" then
+        char.profileBindings = {}
+    end
+    if type(char.snapshots) ~= "table" then
+        char.snapshots = {}
+    end
+    if type(char.bisProfiles) ~= "table" then
+        char.bisProfiles = {}
+    end
+    if type(char.activeBisProfile) ~= "string" then
+        char.activeBisProfile = nil
+    end
+    if type(char.bisTooltipIndex) ~= "table" then
+        char.bisTooltipIndex = { items = {}, npcs = {} }
+    else
+        if type(char.bisTooltipIndex.items) ~= "table" then
+            char.bisTooltipIndex.items = {}
+        end
+        if type(char.bisTooltipIndex.npcs) ~= "table" then
+            char.bisTooltipIndex.npcs = {}
+        end
+    end
+    if type(char.checklistFrame) ~= "table" then
+        char.checklistFrame = nil
+    end
     if char.daggers == nil then
         char.daggers = false
     end
@@ -353,7 +378,14 @@ end
 ------------------------------------------------------------------------
 
 ns:RegisterEvent("PLAYER_LOGIN", function()
-    ns.class = select(2, UnitClass("player")) or "WARRIOR"
+    local cls = nil
+    if type(_G.UnitClass) == "function" then
+        local ok, _, token = pcall(_G.UnitClass, "player")
+        if ok then
+            cls = ns.PlainText(token)
+        end
+    end
+    ns.class = cls or "WARRIOR"
     ns:InitDB()
 
     for _, mod in ipairs(ns.modules) do
@@ -369,6 +401,14 @@ end)
 ns:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
     ns:Changed(false)
 end)
+
+for _, ev in ipairs({ "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_REGEN_ENABLED" }) do
+    ns:RegisterEvent(ev, function()
+        if ns.ready then
+            ns:Changed(false)
+        end
+    end)
+end
 
 local function OnSkillsOrLevelChanged()
     if ns.Parser then
@@ -390,7 +430,6 @@ for _, ev in ipairs({
     "UNIT_DEFENSE",
     "UNIT_ATTACK_POWER",
     "UNIT_RANGEDDAMAGE",
-    "UNIT_AURA",
     "UPDATE_SHAPESHIFT_FORM",
     "COMBAT_RATING_UPDATE",
     "MASTERY_UPDATE",
@@ -401,6 +440,21 @@ for _, ev in ipairs({
         end
     end)
 end
+
+local auraDebouncePending = false
+ns:RegisterEvent("UNIT_AURA", function(unit)
+    if unit == nil or unit == "player" then
+        if not auraDebouncePending then
+            auraDebouncePending = true
+            ns.After(0.25, function()
+                auraDebouncePending = false
+                if ns.ready then
+                    ns:Changed(false)
+                end
+            end)
+        end
+    end
+end)
 
 for _, ev in ipairs({
     "TRAIT_CONFIG_UPDATED",
@@ -452,6 +506,20 @@ local function PrintStatus()
     if ns.Talents and ns.Talents.GetSummary then
         ns.Print("Talents: " .. ns.Talents:GetSummary())
     end
+    if ns.Talents and ns.Talents.GetSpecAndSetInfo then
+        local ss = ns.Talents:GetSpecAndSetInfo()
+        local setNames = {}
+        for _, eq in ipairs(ss.sets or {}) do
+            setNames[#setNames + 1] = eq.name .. (eq.isEquipped and "*" or "")
+        end
+        ns.Print(("Spec: %s (Group %s/%s | CfgID %s) | EquipSets: %s"):format(
+            tostring(ss.specLabel or "?"),
+            tostring(ss.activeTalentGroup or "n/a"),
+            tostring(ss.numTalentGroups or "1"),
+            tostring(ss.activeConfigID or "n/a"),
+            #setNames > 0 and table.concat(setNames, ", ") or "none"
+        ))
+    end
     if ns.Caps and ns.Caps.GetCharacterStats then
         local st = ns.Caps:GetCharacterStats()
         ns.Print(("Stats: Hit %.2f%% | SpellHit %.2f%% | Crit %.2f%% | Def %d | Exp %.2f%% | Armor %d (%.1f%% DR) | Avoid %.2f%%"):format(
@@ -475,6 +543,20 @@ local function PrintStatus()
                 rc.avoidanceCap or 102.4,
                 rc.dwSoftCap and "yes" or "no"
             ))
+            if ns.Caps.GetEffectiveContextForScale then
+                local ctx = ns.Caps:GetEffectiveContextForScale(refScale)
+                local modeStr = "Live"
+                if ctx.mode == "SNAPSHOT" then
+                    if ctx.isFrozen then
+                        modeStr = ("Frozen (%s · Lv %d)"):format(tostring(ctx.binding and ctx.binding.setName or "?"), ctx.snapshotLevel or 0)
+                    elseif ctx.snap then
+                        modeStr = ("Active (%s · Lv %d)"):format(tostring(ctx.binding and ctx.binding.setName or "?"), ctx.snapshotLevel or 0)
+                    else
+                        modeStr = ("Pending (%s)"):format(tostring(ctx.binding and ctx.binding.setName or "?"))
+                    end
+                end
+                ns.Print(("Evaluation (%s): %s"):format(refScale.name, modeStr))
+            end
         end
     end
     local bagStatus = ns.Bags and ns.Bags.Status and ns.Bags:Status() or "n/a"
@@ -492,6 +574,62 @@ local function PrintStatus()
         end
     end
 end
+
+local function PrintSpecDump()
+    if not ns.Talents or not ns.Talents.GetSpecAndSetInfo then
+        ns.Print("Talents module unavailable.")
+        return
+    end
+    local ss = ns.Talents:GetSpecAndSetInfo()
+    local apiFlags = {}
+    for k, v in pairs(ss.apis or {}) do
+        if v then apiFlags[#apiFlags + 1] = k end
+    end
+    table.sort(apiFlags)
+    ns.Print("=== Build Spec & EquipmentSet Diagnostic ===")
+    ns.Print("APIs: " .. (#apiFlags > 0 and table.concat(apiFlags, ", ") or "none"))
+    ns.Print(("Spec: label=%s | talentGroup=%s/%s | specIdx=%s | cfgID=%s | cfgName=%s | primaryTree=%s (%s, %d pts)"):format(
+        tostring(ss.specLabel),
+        tostring(ss.activeTalentGroup),
+        tostring(ss.numTalentGroups),
+        tostring(ss.specIndex),
+        tostring(ss.activeConfigID),
+        tostring(ss.configName),
+        tostring(ss.primaryTreeIndex),
+        tostring(ss.primaryTreeName),
+        ss.primaryTreeSpent or 0
+    ))
+    if #(ss.sets or {}) == 0 then
+        ns.Print("EquipmentSets: none found")
+    else
+        for _, eq in ipairs(ss.sets) do
+            ns.Print(("  Set #%d '%s': equipped=%s (%d/%d items)"):format(
+                eq.setID, eq.name, tostring(eq.isEquipped), eq.numEquipped or 0, eq.numItems or 0
+            ))
+        end
+    end
+    local bindings = ns.char and ns.char.profileBindings or {}
+    local snaps = ns.char and ns.char.snapshots or {}
+    if not next(bindings) then
+        ns.Print("Profile Snapshot Bindings: none (all Live)")
+    else
+        for scaleID, b in pairs(bindings) do
+            local s = ns.Scales and ns.Scales:Get(scaleID)
+            local sn = snaps[scaleID]
+            local active = ns.Caps and ns.Caps.IsBindingActive and ns.Caps:IsBindingActive(b)
+            ns.Print(("  Bound '%s': set='%s' | spec=%s | active=%s | snapLv=%s"):format(
+                s and s.name or scaleID,
+                tostring(b.setName),
+                tostring(b.specLabel or b.talentGroup or b.configID or "?"),
+                tostring(active),
+                sn and tostring(sn.level) or "none"
+            ))
+        end
+    end
+end
+
+ns.PrintStatus = PrintStatus
+ns.PrintSpecDump = PrintSpecDump
 
 SLASH_PAWNDYNAMIC1 = "/pawndynamic"
 SLASH_PAWNDYNAMIC2 = "/pd"
@@ -527,9 +665,19 @@ SlashCmdList.PAWNDYNAMIC = ns.Safe(function(msg)
         end
     elseif cmd == "status" then
         PrintStatus()
+    elseif cmd == "specdump" then
+        PrintSpecDump()
+    elseif cmd == "checklist" or cmd == "bis" then
+        if ns.Checklist and ns.Checklist.Toggle then
+            ns.Checklist:Toggle()
+        end
     elseif cmd == "scan" then
         if ns.Bags and ns.Bags.PrintScanReport then
             ns.Bags:PrintScanReport()
+        end
+    elseif cmd == "scanitems" then
+        if ns.ItemScanner and ns.ItemScanner.HandleCommand then
+            ns.ItemScanner:HandleCommand(rest)
         end
     elseif cmd == "dump" then
         if ns.Parser and ns.Parser.DumpAll then
@@ -548,7 +696,7 @@ SlashCmdList.PAWNDYNAMIC = ns.Safe(function(msg)
         ns:Changed(true)
         ns.Print(ns.L["Caches cleared and data refreshed."])
     elseif cmd == "help" then
-        ns.Print(ns.L["Commands: /pd (toggle UI) | /pd status | /pd scan | /pd debug [on|off|link] | /pd dump | /pd refresh"])
+        ns.Print(ns.L["Commands: /pd (toggle UI) | /pd status | /pd scan | /pd debug [on|off|link] | /pd dump | /pd refresh"] .. " | /pd specdump | /pd bis | /pd checklist")
     else
         if ns.UI and ns.UI.Toggle then
             ns.UI:Toggle()

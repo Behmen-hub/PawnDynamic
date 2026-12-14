@@ -58,6 +58,7 @@ local PAWN_TO_DYNAMIC = {
     ExpertiseRating = "EXPERTISE",
     Expertise = "EXPERTISE",
     WeaponSkill = "WEAPON_SKILL",
+    WeaponSkill = "WEAPON_SKILL",
     ArmorPenetration = "ARMOR_PEN",
     ArmorPenetrationRating = "ARMOR_PEN",
     SpellPenetration = "SPELL_PEN",
@@ -111,6 +112,8 @@ local PAWN_TO_DYNAMIC = {
     MainHandDps = "MELEE_DPS",
     OffHandDps = "OFFHAND_DPS",
     RangedDps = "RANGED_DPS",
+    MainHandHit = "MELEE_HIT",
+    RangedHit = "RANGED_HIT",
     Speed = "MELEE_SPEED",
     MeleeSpeed = "MELEE_SPEED",
     MainHandSpeed = "MELEE_SPEED",
@@ -133,6 +136,7 @@ local DYNAMIC_TO_PAWN = {
     CRIT = "CritRating",
     HASTE = "HasteRating",
     EXPERTISE = "ExpertiseRating",
+    WEAPON_SKILL = "WeaponSkill",
     ARMOR_PEN = "ArmorPenetration",
     SPELL_PEN = "SpellPenetration",
     DEFENSE = "DefenseRating",
@@ -160,6 +164,8 @@ local DYNAMIC_TO_PAWN = {
     MELEE_DPS = "MainHandDps",
     OFFHAND_DPS = "OffHandDps",
     RANGED_DPS = "RangedDps",
+    MELEE_HIT = "MainHandHit",
+    RANGED_HIT = "RangedHit",
     MELEE_SPEED = "MainHandSpeed",
     OFFHAND_SPEED = "OffHandSpeed",
     RANGED_SPEED = "RangedSpeed",
@@ -278,6 +284,143 @@ function ImportExport:ExportAll()
     end
     table.sort(tags)
     return table.concat(tags, "\n")
+end
+
+------------------------------------------------------------------------
+-- Account Backup & Sync (All Custom Profiles in One Compact String)
+------------------------------------------------------------------------
+
+local function EncodeBackupField(str)
+    str = tostring(str or ""):gsub("[%c]", "")
+    return (str:gsub('([%%";%[%]%(%)])', function(ch)
+        return ("%%%02X"):format(ch:byte())
+    end))
+end
+
+local function DecodeBackupField(str)
+    if type(str) ~= "string" then
+        return ""
+    end
+    return (str:gsub("%%(%x%x)", function(hex)
+        return string.char(tonumber(hex, 16))
+    end))
+end
+
+local function SerializeKVMap(tbl)
+    if type(tbl) ~= "table" then
+        return ""
+    end
+    local keys = {}
+    for k, v in pairs(tbl) do
+        if type(k) == "string" and (type(v) == "number" or type(v) == "boolean" or type(v) == "string") then
+            if type(v) ~= "number" or (v == v and v ~= math.huge and v ~= -math.huge and v ~= 0) then
+                keys[#keys + 1] = k
+            end
+        end
+    end
+    table.sort(keys)
+    local out = {}
+    for i = 1, #keys do
+        local k = keys[i]
+        local v = tbl[k]
+        local vStr
+        if type(v) == "boolean" then
+            vStr = v and "true" or "false"
+        elseif type(v) == "string" then
+            vStr = EncodeBackupField(v)
+        else
+            vStr = tostring(v)
+        end
+        out[#out + 1] = k .. ":" .. vStr
+    end
+    return table.concat(out, ",")
+end
+
+function ImportExport:ExportBackup()
+    if not ns.db or not ns.db.customScales then
+        return nil, ns.L and ns.L["No custom profiles to export."] or "No custom profiles to export."
+    end
+
+    local entries = {}
+    for id, raw in pairs(ns.db.customScales) do
+        if type(raw) == "table" then
+            entries[#entries + 1] = { id = id, raw = raw }
+        end
+    end
+    if #entries == 0 then
+        return nil, ns.L and ns.L["No custom profiles to export."] or "No custom profiles to export."
+    end
+
+    table.sort(entries, function(a, b)
+        return (a.raw.name or ""):lower() < (b.raw.name or ""):lower()
+    end)
+
+    local blocks = {}
+    for _, item in ipairs(entries) do
+        local id, raw = item.id, item.raw
+        local parts = {}
+        parts[#parts + 1] = 'Name="' .. EncodeBackupField(raw.name or "Profile") .. '"'
+        if raw.class and CLASS_PAWN_TO_TOKEN[raw.class] then
+            parts[#parts + 1] = "Class=" .. raw.class
+        end
+        if raw.specKey then
+            parts[#parts + 1] = "Spec=" .. tostring(raw.specKey)
+        end
+        if raw.role then
+            parts[#parts + 1] = "Role=" .. tostring(raw.role)
+        end
+        if raw.genRole then
+            parts[#parts + 1] = "GenRole=" .. tostring(raw.genRole)
+        end
+        if raw.colorHex then
+            parts[#parts + 1] = "Color=" .. tostring(raw.colorHex)
+        end
+        local vis = (ns.char and ns.char.visibleScales and ns.char.visibleScales[id]) and 1 or 0
+        parts[#parts + 1] = "Visible=" .. tostring(vis)
+        if raw.isTank then parts[#parts + 1] = "Tank=1" end
+        if raw.isSpell then parts[#parts + 1] = "Spell=1" end
+        if raw.isDualWield then parts[#parts + 1] = "DW=1" end
+        if raw.hide1H then parts[#parts + 1] = "Hide1H=1" end
+        if raw.hide2H then parts[#parts + 1] = "Hide2H=1" end
+        if raw.normalizeFactor and raw.normalizeFactor > 0 then
+            parts[#parts + 1] = "Norm=" .. tostring(raw.normalizeFactor)
+        end
+
+        local wStr = SerializeKVMap(raw.weights)
+        if wStr ~= "" then
+            parts[#parts + 1] = "Weights=" .. wStr
+        end
+
+        local cStr = SerializeKVMap(raw.caps)
+        if cStr ~= "" then
+            parts[#parts + 1] = "Caps=" .. cStr
+        end
+
+        local uKeys = {}
+        for k, flag in pairs(raw.unusableTypes or {}) do
+            if flag then
+                uKeys[#uKeys + 1] = k
+            end
+        end
+        table.sort(uKeys)
+        if #uKeys > 0 then
+            parts[#parts + 1] = "Unusable=" .. table.concat(uKeys, ",")
+        else
+            parts[#parts + 1] = "Unusable=NONE"
+        end
+
+        if type(raw.prioList) == "table" and #raw.prioList > 0 then
+            local pKeys = {}
+            for i = 1, #raw.prioList do
+                pKeys[#pKeys + 1] = tostring(raw.prioList[i])
+            end
+            parts[#parts + 1] = "Prio=" .. table.concat(pKeys, ",")
+        end
+
+        blocks[#blocks + 1] = "[Profile: " .. table.concat(parts, "; ") .. "]"
+    end
+
+    return "( PawnDynamicBackup: v1:\n" .. table.concat(blocks, "\n") .. "\n)"
 end
 
 ------------------------------------------------------------------------
@@ -455,9 +598,296 @@ local function ParseSingleTag(tag)
     }
 end
 
+local function SplitSemicolonPairs(body)
+    local out = {}
+    local start = 1
+    local inQuote = false
+    local len = #body
+    for i = 1, len do
+        local ch = body:sub(i, i)
+        if ch == '"' then
+            inQuote = not inQuote
+        elseif ch == ";" and not inQuote then
+            out[#out + 1] = body:sub(start, i - 1)
+            start = i + 1
+        end
+    end
+    if start <= len then
+        out[#out + 1] = body:sub(start)
+    end
+    return out
+end
+
+local function FindCustomByName(name)
+    if not ns.db or not ns.db.customScales or not name then
+        return nil
+    end
+    local lower = name:lower()
+    for id, raw in pairs(ns.db.customScales) do
+        if raw.name and raw.name:lower() == lower then
+            return id
+        end
+    end
+    return nil
+end
+
+local function MakeUniqueImportName(baseName)
+    local candidate = baseName .. " (Import)"
+    if not FindCustomByName(candidate) then
+        return candidate
+    end
+    local n = 2
+    while FindCustomByName(baseName .. " (Import " .. n .. ")") do
+        n = n + 1
+    end
+    return baseName .. " (Import " .. n .. ")"
+end
+
+local function ParseBackupBlock(blockBody)
+    local fields = SplitSemicolonPairs(blockBody)
+    local data = {
+        name = "Imported Profile",
+        class = ns.class or "WARRIOR",
+        role = "DAMAGER",
+        colorHex = "00d1ff",
+        visible = true,
+        weights = {},
+        caps = {},
+        unusableTypes = nil,
+        prioList = nil,
+    }
+
+    for _, rawField in ipairs(fields) do
+        local k, v = rawField:match("^%s*([%a%d_]+)%s*=%s*(.-)%s*$")
+        if k and v then
+            if k == "Name" then
+                local q = v:match('^"(.*)"$') or v
+                data.name = SanitizeScaleName(DecodeBackupField(q))
+            elseif k == "Class" then
+                local up = v:upper()
+                if CLASS_PAWN_TO_TOKEN[up] then
+                    data.class = up
+                end
+            elseif k == "Spec" then
+                data.specKey = SPEC_PAWN_TO_KEY[v:upper()] or v:upper()
+            elseif k == "Role" then
+                local r = v:upper()
+                if r == "TANK" or r == "HEALER" or r == "DAMAGER" then
+                    data.role = r
+                end
+            elseif k == "GenRole" then
+                local gr = v:upper()
+                if gr == "TANK" or gr == "MELEE" or gr == "RANGED" or gr == "CASTER" or gr == "HEALER" then
+                    data.genRole = gr
+                end
+            elseif k == "Color" then
+                local hex = v:gsub("^#", ""):lower()
+                if hex:match("^%x%x%x%x%x%x$") then
+                    data.colorHex = hex
+                end
+            elseif k == "Visible" then
+                data.visible = (v == "1" or v:lower() == "true")
+            elseif k == "Tank" then
+                data.isTank = (v == "1" or v:lower() == "true")
+            elseif k == "Spell" then
+                data.isSpell = (v == "1" or v:lower() == "true")
+            elseif k == "DW" then
+                data.isDualWield = (v == "1" or v:lower() == "true")
+            elseif k == "Hide1H" then
+                data.hide1H = (v == "1" or v:lower() == "true")
+            elseif k == "Hide2H" then
+                data.hide2H = (v == "1" or v:lower() == "true")
+            elseif k == "Norm" then
+                local nf = ParseFiniteNumber(v)
+                if nf and nf > 0 then
+                    data.normalizeFactor = nf
+                end
+            elseif k == "Weights" then
+                for pair in v:gmatch("[^,]+") do
+                    local sk, sv = pair:match("^%s*([%a%d_]+)%s*:%s*(.-)%s*$")
+                    if sk and sv then
+                        local dyn = PAWN_TO_DYNAMIC[sk] or sk
+                        local num = ParseFiniteNumber(sv)
+                        if num and num ~= 0 then
+                            data.weights[dyn] = num
+                        end
+                    end
+                end
+            elseif k == "Caps" then
+                for pair in v:gmatch("[^,]+") do
+                    local ck, cv = pair:match("^%s*([%a%d_]+)%s*:%s*(.-)%s*$")
+                    if ck and cv then
+                        if cv == "true" then
+                            data.caps[ck] = true
+                        elseif cv == "false" then
+                            data.caps[ck] = false
+                        else
+                            local num = ParseFiniteNumber(cv)
+                            if num ~= nil then
+                                data.caps[ck] = num
+                            else
+                                data.caps[ck] = DecodeBackupField(cv)
+                            end
+                        end
+                    end
+                end
+            elseif k == "Unusable" then
+                data.unusableTypes = {}
+                if v ~= "NONE" then
+                    for uk in v:gmatch("[^,]+") do
+                        uk = ns.Trim(uk)
+                        if UNUSABLE_KEYS[uk] then
+                            data.unusableTypes[uk] = true
+                        end
+                    end
+                end
+            elseif k == "Prio" then
+                local plist = {}
+                for pk in v:gmatch("[^,]+") do
+                    pk = ns.Trim(pk)
+                    if pk ~= "" then
+                        plist[#plist + 1] = pk
+                    end
+                end
+                if #plist > 0 then
+                    data.prioList = plist
+                end
+            end
+        end
+    end
+
+    if not data.unusableTypes then
+        data.unusableTypes = (ns.Scales and ns.Scales.GetDefaultUnusableTypes and ns.Scales.GetDefaultUnusableTypes(data.class)) or {}
+    end
+    return data
+end
+
+function ImportExport:ImportBackup(inputText, duplicatePolicy)
+    if type(inputText) ~= "string" or ns.Trim(inputText) == "" then
+        return false, "Empty input"
+    end
+
+    local trimmed = ns.Trim(inputText)
+    local ver, inner = trimmed:match("^%(%s*PawnDynamicBackup%s*:%s*v(%d+)%s*:%s*(.-)%s*%)$")
+    ver = tonumber(ver)
+    if not ver or ver > 1 or not inner or inner == "" then
+        return false, "Invalid PawnDynamicBackup string"
+    end
+
+    local parsedList = {}
+    for block in inner:gmatch("%[(.-)%]") do
+        local body = block:match("^%s*Profile%s*:%s*(.+)%s*$")
+        if body then
+            parsedList[#parsedList + 1] = ParseBackupBlock(body)
+        end
+    end
+    if #parsedList == 0 then
+        return false, "No valid profile blocks found in backup"
+    end
+
+    duplicatePolicy = duplicatePolicy or "rename"
+    local renamed = {}
+    local lastScale
+    local anyVisible = false
+
+    for _, data in ipairs(parsedList) do
+        local finalName = data.name
+        local existingID = FindCustomByName(finalName)
+        local targetID
+
+        if existingID then
+            if duplicatePolicy == "overwrite" then
+                targetID = existingID
+            else
+                finalName = MakeUniqueImportName(finalName)
+                renamed[#renamed + 1] = data.name .. " -> " .. finalName
+            end
+        end
+
+        if not targetID then
+            local idx = 1
+            while ns.db.customScales["CUSTOM:" .. idx] do
+                idx = idx + 1
+            end
+            targetID = "CUSTOM:" .. idx
+        end
+
+        local role = data.role or "DAMAGER"
+        local isTank = (data.isTank ~= nil) and data.isTank
+            or ((data.weights.DEFENSE or 0) > 0 or (data.weights.DODGE or 0) > 0 or (data.weights.BLOCK or 0) > 0)
+        if isTank then
+            role = "TANK"
+        elseif data.role == "HEALER" or ((data.weights.HEALING or 0) >= 0.9 and (data.weights.SPELL_DAMAGE or 0) < 0.5) then
+            role = "HEALER"
+        end
+        local isDualWield = (data.isDualWield ~= nil) and data.isDualWield or ((data.weights.OFFHAND_DPS or 0) > 0)
+        local isPureCaster = (data.class == "MAGE" or data.class == "PRIEST" or data.class == "WARLOCK")
+        local isSpell = (data.isSpell ~= nil) and data.isSpell or ((role == "HEALER") or isPureCaster)
+
+        local caps = (ns.Caps and ns.Caps.MakeDefaultCaps and ns.Caps.MakeDefaultCaps(role)) or {}
+        if ns.Caps and ns.Caps.DEFAULT_CAPS then
+            for k, v in pairs(ns.Caps.DEFAULT_CAPS) do
+                if caps[k] == nil then
+                    caps[k] = v
+                end
+            end
+        end
+        for k, v in pairs(data.caps or {}) do
+            caps[k] = v
+        end
+
+        ns.db.customScales[targetID] = {
+            name = finalName,
+            class = data.class,
+            specKey = data.specKey,
+            role = role,
+            genRole = data.genRole,
+            prioList = data.prioList,
+            isTank = isTank,
+            isSpell = isSpell,
+            isDualWield = isDualWield,
+            colorHex = data.colorHex or "00d1ff",
+            normalizeFactor = data.normalizeFactor,
+            hide1H = data.hide1H or false,
+            hide2H = data.hide2H or false,
+            weights = data.weights,
+            caps = caps,
+            unusableTypes = data.unusableTypes,
+        }
+
+        if ns.char and ns.char.visibleScales then
+            ns.char.visibleScales[targetID] = data.visible and true or nil
+        end
+        if data.visible then
+            anyVisible = true
+        end
+        if ns.char then
+            ns.char.selectedScale = targetID
+        end
+        lastScale = ns.Scales:Get(targetID)
+    end
+
+    if ns.char and anyVisible then
+        ns.char.autoMode = false
+    end
+    ns:Changed(false)
+    return true, {
+        importedCount = #parsedList,
+        renamed = renamed,
+        lastScale = lastScale,
+    }
+end
+
 function ImportExport:Import(inputText, overwrite)
     if type(inputText) ~= "string" or ns.Trim(inputText) == "" then
         return false, "Empty input"
+    end
+    if inputText:find("PawnDynamicBackup%s*:") then
+        local ok, res = self:ImportBackup(inputText, overwrite and "overwrite" or "rename")
+        if not ok then
+            return false, res
+        end
+        return true, res.lastScale, res
     end
 
     local imported = {}

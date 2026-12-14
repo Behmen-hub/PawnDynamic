@@ -1,24 +1,26 @@
 # PawnDynamic
 
 **Author:** Behmen  
-**Version:** `1.2.3-beta` (Pre-Release / Beta)  
+**Version:** `2.0.0` (Stable Release)  
 **Target Client:** World of Warcraft: Classic Forever (Interface `16001`)  
 **License:** MIT License (100% clean-room Lua, no XML)
 
-**PawnDynamic** is a modern, dynamic gear evaluation addon for **WoW Classic Forever**. It combines classic Pawn-style profile management and Pawn-v1 string import/export with an automatic, delta-based cap engine, live talent/aura tracking, pairwise weapon comparison, and a Stat Priority Generator.
+**PawnDynamic** is a modern, dynamic gear evaluation, cap engine, and BiS planning addon suite for **WoW Classic Forever**. It combines classic Pawn-style profile management, Pawn-v1 import/export, and account-wide backup/sync with an automatic delta-based cap engine, equipment-set & dual-spec snapshots, a Stat Priority Generator, a dedicated Enchant Advisor, an interactive 17-slot BiS Planner + floating Checklist, and the bundled `LoadOnDemand` **`PawnDynamic_Data`** database module.
 
-> **Beta & Localization Status (`v1.2.3-beta`):** This build is an active pre-release/beta. `enUS` and `deDE` are verified in-game (`280 / 280` localized keys across all 10 locales). Eight additional locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included and open for community refinement via `/pd dump`.
+> **Localization Status (`v2.0.0`):** `enUS` and `deDE` are verified in-game. Eight additional client locales (`frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) are included (`516 / 516` keys, `ParityErrors=0`) and welcome community refinement via `/pd dump`.
 
 ---
 
 ## Features
-* **Automatic Dynamic Cap Engine:** Level- and target-scaled (`+0`, `+2`, `+3`) delta evaluation for Hit (incl. Dual-Wield & Hybrid Hit Mode), Spell Hit, Defense (`Level × 5 + 125/135/140`), Expertise, Armor (`75%` DR), Avoidance (`Uncrushable`), Haste (`50%` GCD), Magic Resistances (`(Level + Offset) × 5` + optional `+60` Raid Buff offset), optional `< 60` percentage stat scaling (`Scale % stats below level 60`), and optional personal Spirit, Spell Damage, and Healing target thresholds.
-* **Pairwise Weapon & Multi-Slot Comparison:** Evaluates `2H` vs. `1H + Shield/Off-Hand` (including bag partner matching), Dual-Wield MH/OH pairing with real Dual-Wield availability checks, temporarily higher-level/untrained items, zero-score replacement upgrades, and explicit multi-slot replacement notes in tooltips (Rings, Trinkets, Main Hand, Off Hand, and MH→OH swaps).
-* **Stat Priority Generator:** Turns plain priority lists (including 17+ stats, with drag-and-drop reordering, optional *Show all class stats* toggle for hybrid/mix builds, and context-aware loading/persistence per profile) into item-budget-normalized weights with automatic primary-stat synergies (e.g., Armor → Agility, AP → Strength/Agility) and strict `0`-weighting for class-irrelevant stats.
-* **Talent & Buff Tracking:** Language-independent `C_Traits` / `C_ClassTalents` parsing and `UNIT_AURA` / `UPDATE_SHAPESHIFT_FORM` live updates with strict double-count protection.
-* **Multi-Language Tooltip Parsing:** Reads and evaluates item tooltips directly across all 10 supported client languages (`enUS`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`), strictly excluding mount/movement/run/swim speed from `HASTE` and accurately separating combined/split Spell Damage and Healing lines.
-* **Automatic Class Filters & Pawn-v1 Compatible:** Pre-configures permanent class armor/weapon restrictions automatically across starter profiles, new profiles, generator profiles, and hardened Pawn-v1 imports (with cloaks exempted from cloth filtering).
-* **UI & Bag/Quest Integration:** Native Lua ElvUI-style 6-tab interface, side-by-side item compare, tooltip scoring, quest reward markers, and bag arrows for Blizzard Bags, Bagnon, and Baganator.
+* **Automatic Dynamic Cap Engine:** Level- and target-scaled (`+0`, `+2`, `+3`) delta evaluation for Hit (incl. Dual-Wield & Hybrid Hit Mode), Spell Hit (`17%` boss cap on Forever), Defense (`Level × 5 + 125/135/140`), Expertise (`6.5%` / `14%`), Armor (`75%` DR with Forever `15` HP/Stamina tuning), Avoidance (`Uncrushable`), Haste (`50%` GCD), Magic Resistances (`(Level + Offset) × 5` + optional `+60` Raid Buff offset), optional `< 60` percentage stat scaling, and optional per-profile *Spirit*, *Spell Damage*, and *Healing* targets.
+* **Pairwise Weapon & Multi-Slot Comparison:** Evaluates `2H` vs. `1H + Shield/Off-Hand` (including bag partner matching), Dual-Wield MH/OH pairing with real Dual-Wield checks, temporarily higher-level/untrained items, zero-score upgrades, and explicit multi-slot replacement notes in tooltips.
+* **Stat Priority Generator:** Turns plain priority lists (with drag-and-drop reordering, optional *Show all class stats* toggle, and context-aware persistence) into item-budget-normalized weights with explicit primary-attribute synergies and background weapon synergies (`MELEE_HIT`, `RANGED_HIT`, `WEAPON_SKILL`, `OFFHAND_DPS`).
+* **Equipment Set & Dual-Spec Snapshot Mode:** Separate dropdowns per profile bind any scale to a saved WoW Equipment Set (`C_EquipmentSet`) and Talent Spec (`Spec 1` / `Spec 2`), automatically snapshotting out-of-combat stats and freezing them when switching specs or gear.
+* **Dedicated Enchant Advisor (Tab 5):** Cap-Delta ranked recommendations across 14 slots (including Neck, Off-Hand Frill, Leatherworking Armor Kits, Forever/Trade Consortium enchants, combat utility enchants, and localized origins).
+* **Interactive BiS Planner, Checklists & `PawnDynamic_Data` (`LoadOnDemand`):** 17-slot Paperdoll planner with named profiles, slot-anchored Picker (with main-window edge Auto-Shift), 7 category filters (including *Vendor*), Unique/Partner-Slot protection, Low-Level cap guard, Health & Mana / Primary-Stat / Set-Bonus simulation, auto-derived recipes, floating resizable **BiS Checklist** (`/pd checklist`), and a lightweight tooltip index (`bisTooltipIndex`) that works without loading `PawnDynamic_Data`.
+* **Talent & Buff Tracking:** Language-independent `C_Traits` / `C_ClassTalents` parsing (all 6 magic crit schools + `ResolveSpecKey` fallback for custom profiles) and `UNIT_AURA` / `UPDATE_SHAPESHIFT_FORM` live updates with strict double-count protection.
+* **Multi-Language Tooltip Parsing & Backup/Sync:** Reads item tooltips across all 10 supported client languages, detects `Unique` / `Unique-Equipped` items, supports hardened Pawn-v1 import/export and `( PawnDynamicBackup: v1: ... )` account-wide profile sync.
+* **8-Tab UI & Bag/Quest Integration:** Native Lua ElvUI-style 8-tab interface (`1180×740`), side-by-side item compare, tooltip scoring, quest reward markers, and bag arrows for Blizzard Bags, Bagnon, and Baganator.
 * **Secret-Value Safe:** Full `Plain()` wrapper (`issecretvalue`) and `pcall`-guarded callbacks for zero combat Lua errors on Build `16001`.
 
 ## Screenshots
@@ -44,10 +46,11 @@
 ---
 
 ## Installation
-1. Download the latest beta ZIP from **[CurseForge](https://www.curseforge.com/wow/addons/pawndynamic)** or **[GitHub Releases](https://github.com/Behmen-hub/PawnDynamic/releases)** *(do not download the raw source repository)*.
-2. Extract the `PawnDynamic` folder into:
-   `...\World of Warcraft\_forever_\Interface\AddOns\PawnDynamic`
-3. Launch the game and type `/pd` to open the interface.
+1. Download the latest release ZIP (`PawnDynamic-v2.0.0.zip`) from **[CurseForge](https://www.curseforge.com/wow/addons/pawndynamic)** or **[GitHub Releases](https://github.com/Behmen-hub/PawnDynamic/releases)** *(do not download the raw source repository)*.
+2. Extract **both** folders (`PawnDynamic` and `PawnDynamic_Data`) directly into your AddOns directory:
+   * `...\World of Warcraft\_forever_\Interface\AddOns\PawnDynamic`
+   * `...\World of Warcraft\_forever_\Interface\AddOns\PawnDynamic_Data` *(LoadOnDemand database module required only when opening the BiS Planner or Checklist)*
+3. Launch the game and type `/pd` (or `/pd bis` / `/pd checklist`) to open the interface.
 
 ---
 
@@ -55,7 +58,10 @@
 | Command | Description |
 | :--- | :--- |
 | `/pd` / `/pawndynamic` | Opens the PawnDynamic UI |
+| `/pd bis` | Opens the BiS / Gear Planner tab |
+| `/pd checklist` | Toggles the floating BiS Checklist window |
 | `/pd status` | Prints current target mode, resolved caps, and session error count |
+| `/pd specdump` | Inspects Equipment Sets, active Spec, and Snapshot bindings |
 | `/pd dump` | Dumps parsed tooltip data for the hovered/linked item (helpful for locale reports) |
 | `/pd scan` | Forces a full equipped/bag rescan |
 | `/pd refresh` | Invalidates caches and refreshes UI/tooltips |

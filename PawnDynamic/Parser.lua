@@ -628,7 +628,12 @@ local function ClassNamesForPlayer()
             names[#names + 1] = ns.Lower(n)
         end
     end
-    Take((UnitClass("player")))
+    if type(_G.UnitClass) == "function" then
+        local ok, locClass = pcall(_G.UnitClass, "player")
+        if ok then
+            Take(locClass)
+        end
+    end
     local male = _G.LOCALIZED_CLASS_NAMES_MALE
     local female = _G.LOCALIZED_CLASS_NAMES_FEMALE
     if type(male) == "table" and ns.class then
@@ -673,9 +678,80 @@ local function ResolveItemTypeKey(equipLoc, classID, subclassID)
     return nil
 end
 
+local function StripColors(text)
+    if type(text) ~= "string" or text == "" then
+        return ""
+    end
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", "")
+        :gsub("|cn[^:]+:", "")
+        :gsub("|r", "")
+        :gsub("|T.-|t", "")
+        :gsub("|A.-|a", "")
+        :gsub("\194\160", " ")
+        :gsub("\226\128\175", " ")
+    return ns.Trim(text)
+end
+
+local function MatchSetBonus(cleanText)
+    if type(cleanText) ~= "string" or cleanText == "" then
+        return nil
+    end
+    local pats = WORDS.setBonus
+    if type(pats) == "string" then
+        local thresh, body = cleanText:match(pats)
+        if thresh and body then
+            return tonumber(thresh), ns.Trim(body)
+        end
+    elseif type(pats) == "table" then
+        for i = 1, #pats do
+            local thresh, body = cleanText:match(pats[i])
+            if thresh and body then
+                return tonumber(thresh), ns.Trim(body)
+            end
+        end
+    end
+    if WORDS.set and cleanText:match(WORDS.set) then
+        local thresh, body = cleanText:match("^%((%d+)%)%s*[^:：]+[:：]%s*(.+)$")
+        if thresh and body then
+            return tonumber(thresh), ns.Trim(body)
+        end
+    end
+    return nil
+end
+
+local UNIQUE_PREFIXES = {}
+do
+    local seen = {}
+    local function AddUniquePrefix(str)
+        if type(str) == "string" and str ~= "" then
+            local clean = ns.Lower(str:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+            clean = ns.Trim(clean)
+            if clean ~= "" and not seen[clean] then
+                seen[clean] = true
+                UNIQUE_PREFIXES[#UNIQUE_PREFIXES + 1] = clean
+            end
+        end
+    end
+    AddUniquePrefix(_G.ITEM_UNIQUE)
+    AddUniquePrefix(_G.ITEM_UNIQUE_EQUIPPABLE)
+    for _, tok in ipairs({ "unique", "einzigartig", "único", "unico", "уникальный", "고유", "唯一" }) do
+        AddUniquePrefix(tok)
+    end
+end
+
+local function IsUniqueLine(text)
+    for i = 1, #UNIQUE_PREFIXES do
+        local p = UNIQUE_PREFIXES[i]
+        if text:sub(1, #p) == p then
+            return true
+        end
+    end
+    return false
+end
+
 local function ParseTooltipIntoPayload(itemString, equipLoc)
     local lines = ReadTooltipLines(itemString)
-    if not lines then
+    if not lines or #lines <= 1 then
         return nil
     end
 
@@ -687,9 +763,14 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
         hasRedLine = false,
         colored = false,
         hasProcOrUse = false,
+        isUnique = false,
+        setName = nil,
+        setMaxPieces = nil,
+        setBonuses = nil,
     }
     local classNames = ClassNamesForPlayer()
     local isSetBlock = false
+    local candidateSetName, candidateSetMax
 
     for i = 2, #lines do
         local line = lines[i]
@@ -700,10 +781,50 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
             payload.colored = true
         end
 
+        local rawClean = line.left and StripColors(line.left)
+        if rawClean and rawClean ~= "" and not isSetBlock then
+            local sName, curStr, maxStr = rawClean:match("^(.-)%s*[%(（](%d+)/(%d+)[%)）]%s*$")
+            local curP, maxP = tonumber(curStr), tonumber(maxStr)
+            if sName and sName ~= "" and maxP and maxP >= 2 and maxP <= 12 and curP and curP <= maxP and not sName:find(":", 1, true) then
+                candidateSetName = ns.Trim(sName)
+                candidateSetMax = maxP
+            end
+        end
+
         local text = line.left and Parser:CleanLine(line.left)
         if text and text ~= "" then
-            if WORDS.set and text:match(WORDS.set) then
+            local setThresh, setBody = MatchSetBonus(text)
+            if setThresh or (WORDS.set and text:match(WORDS.set)) then
                 isSetBlock = true
+                if candidateSetName and not payload.setName then
+                    payload.setName = candidateSetName
+                    payload.setMaxPieces = candidateSetMax
+                end
+                if setThresh and setBody and setBody ~= "" then
+                    payload.setBonuses = payload.setBonuses or {}
+                    local entry = payload.setBonuses[setThresh]
+                    if not entry then
+                        entry = {
+                            threshold = setThresh,
+                            stats = {},
+                            texts = {},
+                            unread = {},
+                            hasProc = false,
+                        }
+                        payload.setBonuses[setThresh] = entry
+                    end
+                    entry.texts[#entry.texts + 1] = rawClean or line.left
+                    local bodyText = (WORDS.equip and setBody:match(WORDS.equip)) or setBody
+                    local bonusPayload = { stats = {}, unread = {}, hasProcOrUse = false }
+                    local parsedBonus = ParseLine(bonusPayload, bodyText, line.left)
+                    if next(bonusPayload.stats) then
+                        MergeParsedStats(entry.stats, bonusPayload.stats)
+                    end
+                    if not parsedBonus then
+                        entry.hasProc = true
+                        entry.unread[#entry.unread + 1] = rawClean or line.left
+                    end
+                end
             end
 
             local classes = WORDS.classes and text:match(WORDS.classes)
@@ -712,6 +833,9 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
             end
 
             local equip = WORDS.equip and text:match(WORDS.equip)
+            if IsUniqueLine(text) then
+                payload.isUnique = true
+            end
             local skip = isSetBlock
             if not skip then
                 for j = 1, #SKIP_PREFIX do
@@ -761,6 +885,24 @@ local function ParseTooltipIntoPayload(itemString, equipLoc)
     payload.skills = stats.skills
     stats.skills = nil
 
+    if payload.setBonuses then
+        for _, entry in pairs(payload.setBonuses) do
+            local bs = entry.stats
+            if bs then
+                if bs.impliedDamage and not bs.SPELL_DAMAGE then
+                    if not ns.options or ns.options.healingToDamageFallback ~= false then
+                        bs.SPELL_DAMAGE = bs.impliedDamage
+                    end
+                end
+                bs.impliedDamage = nil
+                if bs.skills then
+                    entry.skills = bs.skills
+                    bs.skills = nil
+                end
+            end
+        end
+    end
+
     return payload
 end
 
@@ -773,10 +915,35 @@ local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant or _G.GetItemInf
 
 local cache = {}
 local cacheCount = 0
+local cacheOrder = {}
+local cacheHead = 1
+local cacheTail = 0
 
 function Parser:Wipe()
     cache = {}
     cacheCount = 0
+    cacheOrder = {}
+    cacheHead = 1
+    cacheTail = 0
+end
+
+local function EvictOldestCacheEntries(countToEvict)
+    local removed = 0
+    while removed < countToEvict and cacheHead <= cacheTail do
+        local k = cacheOrder[cacheHead]
+        cacheOrder[cacheHead] = nil
+        cacheHead = cacheHead + 1
+        if k ~= nil and cache[k] ~= nil then
+            cache[k] = nil
+            cacheCount = cacheCount - 1
+            removed = removed + 1
+        end
+    end
+    if cacheHead > cacheTail then
+        cacheOrder = {}
+        cacheHead = 1
+        cacheTail = 0
+    end
 end
 
 function Parser:Get(link)
@@ -848,6 +1015,10 @@ function Parser:Get(link)
         hasRedLine = basePayload.hasRedLine,
         colored = basePayload.colored,
         hasProcOrUse = basePayload.hasProcOrUse,
+        isUnique = basePayload.isUnique or false,
+        setName = basePayload.setName,
+        setMaxPieces = basePayload.setMaxPieces,
+        setBonuses = basePayload.setBonuses,
 
         -- Base (unenchanted) stats
         stats = basePayload.stats,
@@ -870,11 +1041,13 @@ function Parser:Get(link)
         currentMaxDamage = currentPayload.maxDamage,
     }
 
-    if cacheCount > 900 then
-        self:Wipe()
+    if cacheCount >= 900 then
+        EvictOldestCacheEntries(200)
     end
     cache[cacheKey] = info
     cacheCount = cacheCount + 1
+    cacheTail = cacheTail + 1
+    cacheOrder[cacheTail] = cacheKey
     return info
 end
 
@@ -936,6 +1109,26 @@ function Parser:DebugItem(link)
             ns.Print("  |cffffaa40Unread Equip:|r", u)
         end
     end
+    if info.setName or info.setBonuses then
+        ns.Print(("  |cff00d1ffSet:|r %s (%s)"):format(tostring(info.setName or "?"), tostring(info.setMaxPieces or "?")))
+        if info.setBonuses then
+            local thresholds = {}
+            for th in pairs(info.setBonuses) do
+                thresholds[#thresholds + 1] = th
+            end
+            table.sort(thresholds)
+            for _, th in ipairs(thresholds) do
+                local b = info.setBonuses[th]
+                local parts = {}
+                for k, v in pairs(b.stats or {}) do
+                    parts[#parts + 1] = ("%s +%s"):format(self.statLabels[k] or k, ns.Format(v))
+                end
+                table.sort(parts)
+                local summary = #parts > 0 and table.concat(parts, ", ") or (b.texts and table.concat(b.texts, " | ")) or "proc/special"
+                ns.Print(("    (%d) %s"):format(th, summary))
+            end
+        end
+    end
 
     local tracked = ns.Scales and ns.Scales:GetTracked() or {}
     for _, scale in ipairs(tracked) do
@@ -945,9 +1138,10 @@ function Parser:DebugItem(link)
     end
 end
 
-function Parser:DumpAll()
+function Parser:DumpAll(silent)
     local items = {}
     local seen = {}
+    local setItemCount = 0
 
     local function Record(link, where, worn)
         local full = self.FullItemString(link)
@@ -958,6 +1152,9 @@ function Parser:DumpAll()
         local info = self:Get(link)
         if not info then
             return
+        end
+        if info.setName or info.setBonuses then
+            setItemCount = setItemCount + 1
         end
         local lineDump = {}
         for idx, l in ipairs(info.lines) do
@@ -977,6 +1174,9 @@ function Parser:DumpAll()
             dps = info.dps,
             hit = info.hit,
             speed = info.speed,
+            setName = info.setName,
+            setMaxPieces = info.setMaxPieces,
+            setBonuses = info.setBonuses,
             unread = info.unread,
             lines = lineDump,
             score = verdict and verdict.score or nil,
@@ -1011,7 +1211,12 @@ function Parser:DumpAll()
             level = ns.PlainNumber(UnitLevel("player"), 1),
             talents = ns.Talents and ns.Talents:GetDumpData() or {},
             items = items,
+            setItemCount = setItemCount,
         }
     end
-    ns.Print(ns.Count(#items, "Saved %d item - /reload to write to disk.", "Saved %d items - /reload to write to disk."))
+    if not silent then
+        ns.Print(ns.Count(#items, "Saved %d item - /reload to write to disk.", "Saved %d items - /reload to write to disk.")
+            .. (setItemCount > 0 and (" (" .. setItemCount .. " Set-Item(s))") or ""))
+    end
+    return #items, setItemCount
 end

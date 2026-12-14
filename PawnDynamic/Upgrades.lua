@@ -82,12 +82,24 @@ local function CanDualWield(scale)
         return lvl >= 10
     elseif cls == "WARRIOR" or cls == "HUNTER" then
         return lvl >= 20
+    elseif cls == "SHAMAN" then
+        return (scale and (scale.isDualWield or (scale.weights and (scale.weights.OFFHAND_DPS or 0) > 0))) or lvl >= 40
     end
     return false
 end
 
-local function EquippedInfo(slot)
-    local link = ns.PlainText(GetInventoryItemLink and GetInventoryItemLink("player", slot))
+local function EquippedLinkForScale(slot, scale)
+    if scale and ns.Caps and ns.Caps.GetEffectiveContextForScale then
+        local ctx = ns.Caps:GetEffectiveContextForScale(scale)
+        if ctx and ctx.isFrozen and type(ctx.slotLinks) == "table" then
+            return ctx.slotLinks[slot]
+        end
+    end
+    return ns.PlainText(GetInventoryItemLink and GetInventoryItemLink("player", slot))
+end
+
+local function EquippedInfo(slot, scale)
+    local link = EquippedLinkForScale(slot, scale)
     if not link then
         return nil, false
     end
@@ -176,13 +188,13 @@ function Upgrades:CanEquipNow(info, scale)
     return true
 end
 
-function Upgrades:IsWorn(link)
+function Upgrades:IsWorn(link, scale)
     local target = ns.Parser.BaseItemString(link)
     if not target then
         return false
     end
     for slot = 1, 18 do
-        local worn = ns.PlainText(GetInventoryItemLink and GetInventoryItemLink("player", slot))
+        local worn = EquippedLinkForScale(slot, scale)
         if worn and ns.Parser.BaseItemString(worn) == target then
             return true
         end
@@ -361,7 +373,7 @@ local function EvaluateItem(link, scale, slotHint)
         local weakestWorn, weakestVal
         local weakestBlindWorn, weakestBlindVal, weakestBlindSlot
         for _, slotID in ipairs(slots) do
-            local worn, loading = EquippedInfo(slotID)
+            local worn, loading = EquippedInfo(slotID, scale)
             if loading then
                 return nil
             end
@@ -408,8 +420,8 @@ local function EvaluateItem(link, scale, slotHint)
         dominant = StrictlyDominates(info, weakestWorn, scale)
 
     elseif loc == "INVTYPE_2HWEAPON" or MAIN_HAND_LOCS[loc] or OFF_HAND_LOCS[loc] then
-        local main, mainLoading = EquippedInfo(MAIN_SLOT)
-        local off, offLoading = EquippedInfo(OFF_SLOT)
+        local main, mainLoading = EquippedInfo(MAIN_SLOT, scale)
+        local off, offLoading = EquippedInfo(OFF_SLOT, scale)
         if mainLoading or offLoading then
             return nil
         end
@@ -769,7 +781,7 @@ function Upgrades:CompareItems(leftLink, rightLink, scale)
     if slots then
         local weakestWorn, weakestVal
         for _, slotID in ipairs(slots) do
-            local worn = EquippedInfo(slotID)
+            local worn = EquippedInfo(slotID, scale)
             local val = worn and ns.Scales:ScoreItem(worn, scale, { replacedItems = { worn } }) or 0
             if not weakestVal or val < weakestVal then
                 weakestVal = val
@@ -780,16 +792,18 @@ function Upgrades:CompareItems(leftLink, rightLink, scale)
             replaced[1] = weakestWorn
         end
     elseif refInfo.equipLoc == "INVTYPE_2HWEAPON" or MAIN_HAND_LOCS[refInfo.equipLoc] or OFF_HAND_LOCS[refInfo.equipLoc] then
-        local m = EquippedInfo(MAIN_SLOT)
-        local o = EquippedInfo(OFF_SLOT)
+        local m = EquippedInfo(MAIN_SLOT, scale)
+        local o = EquippedInfo(OFF_SLOT, scale)
         if m then replaced[#replaced + 1] = m end
         if o then replaced[#replaced + 1] = o end
     end
 
     local useCur = ns.options and ns.options.showCurrentValues
-    local leftEval = leftInfo and ns.Caps:EvaluateItemDelta(leftInfo, replaced, scale, { useCurrent = useCur, allowSelfSubtract = false })
+    local leftHand = (leftInfo and leftInfo.equipLoc == "INVTYPE_WEAPONOFFHAND") and "off" or "main"
+    local rightHand = (rightInfo and rightInfo.equipLoc == "INVTYPE_WEAPONOFFHAND") and "off" or "main"
+    local leftEval = leftInfo and ns.Caps:EvaluateItemDelta(leftInfo, replaced, scale, { useCurrent = useCur, allowSelfSubtract = false, hand = leftHand })
         or { totalScore = 0, rawScore = 0, contributions = {} }
-    local rightEval = rightInfo and ns.Caps:EvaluateItemDelta(rightInfo, replaced, scale, { useCurrent = useCur, allowSelfSubtract = false })
+    local rightEval = rightInfo and ns.Caps:EvaluateItemDelta(rightInfo, replaced, scale, { useCurrent = useCur, allowSelfSubtract = false, hand = rightHand })
         or { totalScore = 0, rawScore = 0, contributions = {} }
 
     local statOrder = {}

@@ -297,7 +297,7 @@ Scales.STARTER_DEFINITIONS = {
             },
         },
         {
-            specKey = "FERAL_BEAR", name = "Feral (Bear)", role = "TANK",
+            specKey = "FERAL_BEAR", name = "Feral (Bear)", role = "TANK", isTank = true,
             colorHex = "e07a26",
             weights = {
                 STAMINA = 1, AGILITY = 0.7, STRENGTH = 0.5, ATTACK_POWER = 0.25, FERAL_AP = 0.25,
@@ -347,7 +347,7 @@ Scales.CLASS_UNUSABLE_DEFAULTS = {
         IsPlate = true,
         IsSword = true, Is2HSword = true, IsPolearm = true,
         IsBow = true, IsCrossbow = true, IsGun = true, IsThrown = true,
-        IsWand = true, IsOffHand = true,
+        IsWand = true,
     },
     MAGE = {
         IsLeather = true, IsMail = true, IsPlate = true, IsShield = true,
@@ -443,7 +443,7 @@ local function BuildStarterCatalog()
                 isSpell = def.isSpell or false,
                 colorHex = def.colorHex or "33ff99",
                 baseWeights = CopyTable(def.weights),
-                baseCaps = ns.Caps and ns.Caps.MakeDefaultCaps(def.role, def.isDualWield) or {},
+                baseCaps = ns.Caps and ns.Caps.MakeDefaultCaps(def.role) or {},
                 baseUnusableTypes = Scales.GetDefaultUnusableTypes(classToken),
             }
             starterByID[id] = obj
@@ -527,7 +527,7 @@ local function MaterializeStarter(starterObj)
 end
 
 local function MaterializeCustom(customID, raw)
-    local caps = ns.Caps and ns.Caps.MakeDefaultCaps(raw.role or "DAMAGER", raw.isDualWield) or {}
+    local caps = ns.Caps and ns.Caps.MakeDefaultCaps(raw.role or "DAMAGER") or {}
     if ns.Caps and ns.Caps.DEFAULT_CAPS then
         for k, v in pairs(ns.Caps.DEFAULT_CAPS) do
             if caps[k] == nil then
@@ -851,7 +851,7 @@ function Scales:CreateEmpty(name, classToken)
         colorHex = "00d1ff",
         weights = { STAMINA = 0.01 },
         prioList = {},
-        caps = ns.Caps and ns.Caps.MakeDefaultCaps("DAMAGER", false) or {},
+        caps = ns.Caps and ns.Caps.MakeDefaultCaps("DAMAGER") or {},
         unusableTypes = Scales.GetDefaultUnusableTypes(targetClass),
     }
     ns.char.autoMode = false
@@ -958,9 +958,73 @@ function Scales:Delete(scaleID)
         if charData.selectedScale == scaleID then
             charData.selectedScale = nil
         end
+        if type(charData.profileBindings) == "table" then
+            charData.profileBindings[scaleID] = nil
+        end
+        if type(charData.snapshots) == "table" then
+            charData.snapshots[scaleID] = nil
+        end
     end
     ns:Changed(false)
     return true
+end
+
+function Scales:GetProfileBinding(scaleID)
+    if not scaleID or not ns.char or type(ns.char.profileBindings) ~= "table" then
+        return nil
+    end
+    return ns.char.profileBindings[scaleID]
+end
+
+function Scales:SetProfileBinding(scaleID, binding)
+    if not scaleID or not ns.char then
+        return
+    end
+    if type(ns.char.profileBindings) ~= "table" then
+        ns.char.profileBindings = {}
+    end
+    local prev = ns.char.profileBindings[scaleID]
+    if binding == nil then
+        ns.char.profileBindings[scaleID] = nil
+        if type(ns.char.snapshots) == "table" then
+            ns.char.snapshots[scaleID] = nil
+        end
+    else
+        local changedTarget = false
+        if prev then
+            if prev.setName ~= binding.setName then
+                changedTarget = true
+            elseif prev.talentGroup and binding.talentGroup and prev.talentGroup ~= binding.talentGroup then
+                changedTarget = true
+            end
+        end
+        if changedTarget and type(ns.char.snapshots) == "table" then
+            ns.char.snapshots[scaleID] = nil
+        end
+        ns.char.profileBindings[scaleID] = CopyTable(binding)
+        if ns.Caps and ns.Caps.UpdateSnapshots then
+            ns.Caps:UpdateSnapshots()
+        end
+    end
+    ns:Changed(false)
+end
+
+function Scales:GetProfileSnapshot(scaleID)
+    if not scaleID or not ns.char or type(ns.char.snapshots) ~= "table" then
+        return nil
+    end
+    return ns.char.snapshots[scaleID]
+end
+
+function Scales:SetProfileSnapshot(scaleID, snapshot)
+    if not scaleID or not ns.char then
+        return
+    end
+    if type(ns.char.snapshots) ~= "table" then
+        ns.char.snapshots = {}
+    end
+    ns.char.snapshots[scaleID] = snapshot
+    ns.generation = (ns.generation or 0) + 1
 end
 
 function Scales:SetWeight(scaleID, statKey, value)

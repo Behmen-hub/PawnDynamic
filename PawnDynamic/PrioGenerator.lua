@@ -284,7 +284,6 @@ local function CollectRoleStats(classToken, role, AddStat)
     elseif role == "RANGED" then
         AddStat("RANGED_DPS")
         AddStat("HIT")
-        AddStat("EXPERTISE")
         AddStat("CRIT")
         AddStat("HASTE")
         AddStat("AGILITY")

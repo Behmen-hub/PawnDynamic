@@ -270,7 +270,7 @@ local SPECIAL_CAP_RULES = {
         nodes = {},
         fallbackName = "suppression",
         displayName = "Suppression",
-        specs = { AFFLICTION = true },
+        specs = { AFFLICTION = true, DEMONOLOGY = true, DESTRUCTION = true },
         stat = "spellHit",
         perRank = 2.0,
         schoolSpecific = true,
@@ -652,9 +652,43 @@ function Talents:GetPrimaryTree()
     return nil, nil, 0, state.trees
 end
 
+local CLASS_TREE_TO_SPECKEY = {
+    WARRIOR = { "ARMS", "FURY", "PROTECTION" },
+    PALADIN = { "HOLY", "PROTECTION", "RETRIBUTION" },
+    HUNTER  = { "BEAST_MASTERY", "MARKSMANSHIP", "SURVIVAL" },
+    ROGUE   = { "ASSASSINATION", "COMBAT", "SUBTLETY" },
+    PRIEST  = { "DISCIPLINE", "HOLY", "SHADOW" },
+    SHAMAN  = { "ELEMENTAL", "ENHANCEMENT", "RESTORATION" },
+    MAGE    = { "ARCANE", "FIRE", "FROST" },
+    WARLOCK = { "AFFLICTION", "DEMONOLOGY", "DESTRUCTION" },
+    DRUID   = { "BALANCE", "FERAL_CAT", "RESTORATION" },
+}
+
+function Talents:ResolveSpecKey(scale)
+    if scale and scale.specKey then
+        return scale.specKey
+    end
+    if scale and scale.class and scale.class ~= ns.class then
+        return nil
+    end
+    local treeIdx = self:GetPrimaryTree()
+    local map = CLASS_TREE_TO_SPECKEY[ns.class]
+    local key = (map and treeIdx) and map[treeIdx] or nil
+    if ns.class == "DRUID" and key == "FERAL_CAT" and scale and (scale.isTank or scale.role == "TANK") then
+        return "FERAL_BEAR"
+    end
+    return key
+end
+
 function Talents:GetStatWeightAdditions(classToken, specKey)
     local adds = {}
     if not state.readable then
+        return adds
+    end
+    if not specKey and classToken == ns.class then
+        specKey = self:ResolveSpecKey({ class = classToken })
+    end
+    if not specKey then
         return adds
     end
     for _, def in ipairs(STAT_SCALING_CATALOG) do
@@ -753,7 +787,7 @@ function Talents:GetProfileOffsets(scale, gearSums, rawAPIs)
 
     -- 2. School- / spec-specific hidden hit talents
     if state.readable then
-        local specKey = scale.specKey
+        local specKey = self:ResolveSpecKey(scale)
         for _, rule in ipairs(SPECIAL_CAP_RULES) do
             if rule.class == ns.class then
                 local rank = state.byKey[rule.key] or 0
@@ -915,7 +949,286 @@ function Talents:GetDumpData()
         trees = state.trees,
         byKey = state.byKey,
         nodes = state.purchasedNodes,
+        specAndSets = self:GetSpecAndSetInfo(),
     }
+end
+
+------------------------------------------------------------------------
+-- Dual-Spec & Equipment-Set Detection (Build 16001 Defensive APIs)
+------------------------------------------------------------------------
+
+function Talents:GetSpecAndSetInfo()
+    local apis = {}
+
+    local activeConfigID
+    if C_ClassTalents and C_ClassTalents.GetActiveConfigID then
+        apis.GetActiveConfigID = true
+        local ok, cid = pcall(C_ClassTalents.GetActiveConfigID)
+        if ok then
+            activeConfigID = ns.PlainNumber(cid)
+        end
+    end
+
+    local configName
+    if activeConfigID and C_Traits and C_Traits.GetConfigInfo then
+        apis.GetConfigInfo = true
+        local ok, info = pcall(C_Traits.GetConfigInfo, activeConfigID)
+        if ok and type(info) == "table" then
+            configName = ns.PlainText(info.name)
+        end
+    end
+
+    local activeTalentGroup
+    if C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup then
+        apis.C_GetActiveSpecGroup = true
+        local ok, g = pcall(C_SpecializationInfo.GetActiveSpecGroup)
+        if ok then
+            activeTalentGroup = ns.PlainNumber(g)
+        end
+    elseif type(_G.GetActiveTalentGroup) == "function" then
+        apis.GetActiveTalentGroup = true
+        local ok, g = pcall(_G.GetActiveTalentGroup)
+        if ok then
+            activeTalentGroup = ns.PlainNumber(g)
+        end
+    end
+
+    local numTalentGroups = 1
+    if C_SpecializationInfo and C_SpecializationInfo.GetNumSpecGroups then
+        apis.C_GetNumSpecGroups = true
+        local ok, n = pcall(C_SpecializationInfo.GetNumSpecGroups)
+        if ok then
+            numTalentGroups = ns.PlainNumber(n, 1)
+        end
+    elseif type(_G.GetNumTalentGroups) == "function" then
+        apis.GetNumTalentGroups = true
+        local ok, n = pcall(_G.GetNumTalentGroups)
+        if ok then
+            numTalentGroups = ns.PlainNumber(n, 1)
+        end
+    end
+
+    local specIndex
+    if C_SpecializationInfo and C_SpecializationInfo.GetSpecialization then
+        apis.C_GetSpecialization = true
+        local ok, idx = pcall(C_SpecializationInfo.GetSpecialization)
+        if ok then
+            specIndex = ns.PlainNumber(idx)
+        end
+    elseif type(_G.GetSpecialization) == "function" then
+        apis.GetSpecialization = true
+        local ok, idx = pcall(_G.GetSpecialization)
+        if ok then
+            specIndex = ns.PlainNumber(idx)
+        end
+    end
+
+    local treeIndex, treeName, treeSpent, trees = self:GetPrimaryTree()
+    local rawTreeName
+    if treeIndex and trees and trees[treeIndex] then
+        rawTreeName = trees[treeIndex].rawName
+    end
+
+    local specLabelParts = {}
+    if activeTalentGroup then
+        specLabelParts[#specLabelParts + 1] = "Spec " .. tostring(activeTalentGroup)
+    elseif activeConfigID then
+        specLabelParts[#specLabelParts + 1] = "Cfg " .. tostring(activeConfigID)
+    end
+    local displayTree = (rawTreeName and rawTreeName ~= "" and rawTreeName) or configName or treeName
+    if displayTree and displayTree ~= "" then
+        specLabelParts[#specLabelParts + 1] = displayTree
+        if activeTalentGroup and ns.char then
+            if type(ns.char.specNames) ~= "table" then
+                ns.char.specNames = {}
+            end
+            ns.char.specNames[activeTalentGroup] = displayTree
+        end
+    end
+    local specLabel = #specLabelParts > 0 and table.concat(specLabelParts, " · ") or "Default"
+
+    local sets = {}
+    if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
+        apis.C_EquipmentSet = true
+        local ok, ids = pcall(C_EquipmentSet.GetEquipmentSetIDs)
+        ids = ok and ns.Plain(ids) or nil
+        if type(ids) == "table" then
+            for _, sid in ipairs(ids) do
+                local plainID = ns.PlainNumber(sid)
+                if plainID and C_EquipmentSet.GetEquipmentSetInfo then
+                    local okInfo, sName, sIcon, _, sEquipped, sNumItems, sNumEquipped = pcall(C_EquipmentSet.GetEquipmentSetInfo, plainID)
+                    if okInfo then
+                        sName = ns.PlainText(sName)
+                        if sName then
+                            local itemIDs = {}
+                            if C_EquipmentSet.GetItemIDs then
+                                local okItems, rawMap = pcall(C_EquipmentSet.GetItemIDs, plainID)
+                                rawMap = okItems and ns.Plain(rawMap) or nil
+                                if type(rawMap) == "table" then
+                                    for slot, itemID in pairs(rawMap) do
+                                        local pSlot = ns.PlainNumber(slot)
+                                        local pItem = ns.PlainNumber(itemID)
+                                        if pSlot and pItem and pItem > 0 then
+                                            itemIDs[pSlot] = pItem
+                                        end
+                                    end
+                                end
+                            end
+                            sets[#sets + 1] = {
+                                setID = plainID,
+                                name = sName,
+                                icon = ns.Plain(sIcon),
+                                isEquipped = ns.Plain(sEquipped) and true or false,
+                                numItems = ns.PlainNumber(sNumItems, 0),
+                                numEquipped = ns.PlainNumber(sNumEquipped, 0),
+                                itemIDs = itemIDs,
+                            }
+                        end
+                    end
+                end
+            end
+            table.sort(sets, function(a, b)
+                return (a.name or ""):lower() < (b.name or ""):lower()
+            end)
+        end
+    end
+
+    return {
+        activeConfigID = activeConfigID,
+        configName = configName,
+        activeTalentGroup = activeTalentGroup,
+        numTalentGroups = numTalentGroups,
+        specIndex = specIndex,
+        primaryTreeIndex = treeIndex,
+        primaryTreeName = rawTreeName or treeName,
+        primaryTreeSpent = treeSpent or 0,
+        specLabel = specLabel,
+        sets = sets,
+        apis = apis,
+    }
+end
+
+function Talents:GetEquipmentSets()
+    local info = self:GetSpecAndSetInfo()
+    return info and info.sets or {}
+end
+
+function Talents:FormatSpecLabel(talentGroup, fallbackLabel)
+    if type(talentGroup) == "number" then
+        local info = self:GetSpecAndSetInfo()
+        local treeName = (ns.char and type(ns.char.specNames) == "table" and ns.char.specNames[talentGroup]) or nil
+        if (not treeName or treeName == "") and info and info.activeTalentGroup == talentGroup then
+            treeName = info.primaryTreeName or info.configName
+        end
+        if treeName and treeName ~= "" then
+            return ("Spec %d · %s"):format(talentGroup, treeName)
+        end
+        return ("Spec %d"):format(talentGroup)
+    end
+    if type(fallbackLabel) == "string" and fallbackLabel ~= "" then
+        return fallbackLabel
+    end
+    return "Spec 1"
+end
+
+function Talents:GetSpecChoices()
+    local info = self:GetSpecAndSetInfo()
+    local count = math.max(2, (info and info.numTalentGroups) or 2)
+    local activeGroup = info and info.activeTalentGroup
+    local out = {}
+    for g = 1, count do
+        out[#out + 1] = {
+            group = g,
+            label = self:FormatSpecLabel(g),
+            isActive = (activeGroup == g),
+        }
+    end
+    return out
+end
+
+function Talents:GetActiveCombatBuffDeductions()
+    local blockDeduction = 0
+    for _, rule in ipairs(COMBAT_BUFF_RULES) do
+        if rule.class == ns.class and rule.stat == "block" and (rule.bonus or 0) > 0 then
+            if self:IsAuraActive(rule.auraSpells, rule.auraAliases) then
+                blockDeduction = blockDeduction + rule.bonus
+            end
+        end
+    end
+    return { block = blockDeduction }
+end
+
+function Talents:GetUnbuffedProfileOffsets(scale, gearSums, rawAPIs)
+    local offsets = {
+        meleeHit = 0,
+        rangedHit = 0,
+        spellHit = 0,
+        block = 0,
+        notes = {},
+    }
+    if not scale then
+        return offsets
+    end
+
+    local isTank = scale.isTank or (scale.caps and scale.caps.tankExpertiseMode)
+    local gearHit = (gearSums and gearSums.HIT) or 0
+    local apiSpellDelta = math.max(0, ((rawAPIs and rawAPIs.apiSpellHit) or 0) - gearHit)
+    local apiMeleeDelta = math.max(0, ((rawAPIs and rawAPIs.apiMeleeHit) or 0) - gearHit)
+
+    for _, rule in ipairs(COMBAT_BUFF_RULES) do
+        if rule.class == ns.class then
+            local known = (state.readable and (state.byKey[rule.key] or 0) > 0)
+            if not known and rule.spells and type(_G.IsSpellKnown) == "function" then
+                for sid in pairs(rule.spells) do
+                    local ok, has = pcall(_G.IsSpellKnown, sid)
+                    if ok and ns.Plain(has) then
+                        known = true
+                        break
+                    end
+                end
+            end
+            if known then
+                local appliesRole = (not rule.roles) or (isTank and rule.roles.TANK)
+                if appliesRole and rule.bonus > 0 and rule.stat == "block" then
+                    offsets.block = offsets.block + rule.bonus
+                    offsets.notes[#offsets.notes + 1] = ("%s +%d%%"):format(rule.displayName, rule.bonus)
+                end
+            end
+        end
+    end
+
+    if state.readable then
+        local specKey = self:ResolveSpecKey(scale)
+        for _, rule in ipairs(SPECIAL_CAP_RULES) do
+            if rule.class == ns.class then
+                local rank = state.byKey[rule.key] or 0
+                if rank > 0 then
+                    local matchesSpec = (not rule.specs) or (specKey and rule.specs[specKey])
+                    if matchesSpec then
+                        local rawVal = math.min(rank, rule.maxRank or rank) * rule.perRank
+                        if rule.stat == "spellHit" then
+                            local addVal = rule.schoolSpecific and rawVal or math.max(0, rawVal - apiSpellDelta)
+                            if addVal > 0 then
+                                offsets.spellHit = offsets.spellHit + addVal
+                                offsets.notes[#offsets.notes + 1] = ("%s +%s%%"):format(rule.displayName, ns.Format(addVal, 1))
+                            end
+                        elseif rule.stat == "allHit" then
+                            local addSpell = math.max(0, rawVal - apiSpellDelta)
+                            local addMelee = math.max(0, rawVal - apiMeleeDelta)
+                            offsets.spellHit = offsets.spellHit + addSpell
+                            offsets.meleeHit = offsets.meleeHit + addMelee
+                            offsets.rangedHit = offsets.rangedHit + addMelee
+                            if addSpell > 0 or addMelee > 0 then
+                                offsets.notes[#offsets.notes + 1] = ("%s +%s%%"):format(rule.displayName, ns.Format(math.max(addSpell, addMelee), 1))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return offsets
 end
 
 function Talents:Init()

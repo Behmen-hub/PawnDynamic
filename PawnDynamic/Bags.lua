@@ -470,36 +470,85 @@ end
 
 local duiButtons = setmetatable({}, { __mode = "k" })
 local duiHooked = false
+local duiRetryPending = false
+local duiChoiceCacheGen = nil
+local duiChoiceCacheQuest = nil
+local duiChoiceCacheCount = nil
+local duiChoiceAnyUp = false
+local duiChoiceBestSell = {}
+
+local function GetDuiChoiceSummary(count)
+    local qTitle = (_G.GetTitleText and ns.PlainText(_G.GetTitleText())) or ""
+    if duiChoiceCacheGen == ns.generation and duiChoiceCacheQuest == qTitle and duiChoiceCacheCount == count then
+        return duiChoiceAnyUp, duiChoiceBestSell, false
+    end
+    local anyChoiceUp = false
+    local loading = false
+    for idx = 1, count do
+        local cLink = ns.PlainText(_G.GetQuestItemLink("choice", idx))
+        if cLink then
+            local m, s, w = GetVerdictsForLink(cLink)
+            if w then loading = true end
+            if m or s then
+                anyChoiceUp = true
+            end
+        else
+            loading = true
+        end
+    end
+    local bestSell = {}
+    if not anyChoiceUp and count >= 2 then
+        local priceLoading
+        bestSell, priceLoading = BestSellingChoices(_G.GetQuestItemLink, count)
+        loading = loading or priceLoading
+    end
+    if not loading then
+        duiChoiceCacheGen = ns.generation
+        duiChoiceCacheQuest = qTitle
+        duiChoiceCacheCount = count
+        duiChoiceAnyUp = anyChoiceUp
+        duiChoiceBestSell = bestSell
+    end
+    return anyChoiceUp, bestSell, loading
+end
 
 local function UpdateDuiButton(btn)
     local mainUp, secondUp, coin = false, false, false
     local mainScale, secondScale
+    local loading = false
     if ns.ready and ns.options.showQuestArrows and btn.objectType == "item" and (btn.type == "choice" or btn.type == "reward") and btn.index and _G.GetQuestItemLink then
         local link = ns.PlainText(_G.GetQuestItemLink(btn.type, btn.index))
         if link then
-            mainUp, secondUp, _, mainScale, secondScale = GetVerdictsForLink(link)
+            local w
+            mainUp, secondUp, w, mainScale, secondScale = GetVerdictsForLink(link)
+            loading = loading or w
+        else
+            loading = true
         end
         if btn.type == "choice" and _G.GetNumQuestChoices then
             local count = ns.PlainNumber(_G.GetNumQuestChoices(), 0)
-            local anyChoiceUp = false
-            for idx = 1, count do
-                local cLink = ns.PlainText(_G.GetQuestItemLink("choice", idx))
-                if cLink then
-                    local m, s = GetVerdictsForLink(cLink)
-                    if m or s then
-                        anyChoiceUp = true
-                        break
-                    end
+            if count >= 2 then
+                local anyChoiceUp, bestSell, sumLoading = GetDuiChoiceSummary(count)
+                loading = loading or sumLoading
+                if not anyChoiceUp then
+                    coin = bestSell[btn.index] and not mainUp and not secondUp or false
                 end
-            end
-            if not anyChoiceUp and count >= 2 then
-                local bestSell = BestSellingChoices(_G.GetQuestItemLink, count)
-                coin = bestSell[btn.index] and not mainUp and not secondUp or false
             end
         end
     end
     ShowAddedArrow(btn, btn.Icon, mainUp, mainScale, secondUp, secondScale)
     ShowGoldCoin(btn, btn.Icon, coin)
+    if loading and not duiRetryPending then
+        duiRetryPending = true
+        ns.After(RETRY_DELAY, function()
+            duiRetryPending = false
+            for b in pairs(duiButtons) do
+                if b:IsShown() then
+                    UpdateDuiButton(b)
+                end
+            end
+        end)
+    end
 end
 
 local function HookDialogueUIButtons()
@@ -532,17 +581,29 @@ end
 
 local trainerButtons = setmetatable({}, { __mode = "k" })
 local trainerHooked = false
+local trainerRetryPending = false
 
 local function UpdateTrainerButton(btn, index)
-    local mainUp, secondUp = false, false
+    local mainUp, secondUp, loading = false, false, false
     local mainScale, secondScale
     if ns.ready and ns.options.showBagArrows and index then
         local link = ns.Tooltip and ns.Tooltip.TrainerItemLink(index)
         if link then
-            mainUp, secondUp, _, mainScale, secondScale = GetVerdictsForLink(link)
+            mainUp, secondUp, loading, mainScale, secondScale = GetVerdictsForLink(link)
         end
     end
     ShowAddedArrow(btn, btn.icon, mainUp, mainScale, secondUp, secondScale)
+    if loading and not trainerRetryPending then
+        trainerRetryPending = true
+        ns.After(RETRY_DELAY, function()
+            trainerRetryPending = false
+            for b in pairs(trainerButtons) do
+                if b:IsVisible() then
+                    UpdateTrainerButton(b, b._pdTrainerIndex or b:GetID())
+                end
+            end
+        end)
+    end
 end
 
 local function HookTrainer()
@@ -553,24 +614,41 @@ local function HookTrainer()
     hooksecurefunc("ClassTrainerFrame_InitServiceButton", ns.Safe(function(btn, elementData)
         local data = type(elementData) == "table" and (elementData.data or elementData)
         local idx = type(data) == "table" and data.skillIndex or btn:GetID()
+        btn._pdTrainerIndex = idx
         trainerButtons[btn] = true
         UpdateTrainerButton(btn, idx)
     end))
 end
 
+local lootRetryPending = false
+
 local function UpdateGroupLootFrame(frame)
     if not frame or not frame.rollID or not frame.IconFrame then
         return
     end
-    local mainUp, secondUp = false, false
+    local mainUp, secondUp, loading = false, false, false
     local mainScale, secondScale
     if ns.ready and ns.options.showLootAdvisor and _G.GetLootRollItemLink then
         local link = ns.PlainText(_G.GetLootRollItemLink(frame.rollID))
         if link then
-            mainUp, secondUp, _, mainScale, secondScale = GetVerdictsForLink(link)
+            mainUp, secondUp, loading, mainScale, secondScale = GetVerdictsForLink(link)
+        else
+            loading = true
         end
     end
     ShowAddedArrow(frame.IconFrame, frame.IconFrame, mainUp, mainScale, secondUp, secondScale)
+    if loading and not lootRetryPending then
+        lootRetryPending = true
+        ns.After(RETRY_DELAY, function()
+            lootRetryPending = false
+            for i = 1, 4 do
+                local gf = _G["GroupLootFrame" .. i]
+                if gf and gf:IsShown() then
+                    UpdateGroupLootFrame(gf)
+                end
+            end
+        end)
+    end
 end
 
 local function HookLootRolls()
@@ -670,7 +748,7 @@ function Bags:Redraw()
     end
     for btn in pairs(trainerButtons) do
         if btn:IsVisible() then
-            UpdateTrainerButton(btn, btn:GetID())
+            UpdateTrainerButton(btn, btn._pdTrainerIndex or btn:GetID())
         end
     end
     if bagnonHost and bagnonHost.SendSignal then
