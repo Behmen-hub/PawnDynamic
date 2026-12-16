@@ -4,6 +4,16 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [2.0.2] - 2026-12-16
+### Fixed
+* **BiS Planner & Tooltip Parser – Reliable Set Bonus Refresh on Cold Client Cache (`Parser.lua`, `BiSPlanner.lua`, `UI.lua`):** Added automatic cache invalidation in `Parser.lua` (`cachedItemIDs` tracking + `GET_ITEM_INFO_RECEIVED` and `ITEM_DATA_LOAD_RESULT` handlers), staggered set re-hydration retries (`0.5s` / `1.5s` / `3.0s`) alongside `ITEM_DATA_LOAD_RESULT` handling in `BiSPlanner.lua`, and proactive active-profile hydration (`RequestActiveProfileHydration`) when opening/refreshing the BiS Planner tab in `UI.lua` so set bonuses and simulated caps update live without requiring a manual `/pd refresh`.
+
+### Changed
+* **WoW Classic Forever Item Database (`PawnDynamic_Data`):** Updated item metadata (`iLvl`, quality, minimum level) across `Data_Dungeons.lua`, `Data_Raids.lua`, `Data_Quests_World.lua`, and `Data_Vendors_PvP.lua` (`962` updated entries).
+* Updated addon metadata version uniformly to `2.0.2` across `PawnDynamic.toc`, `PawnDynamic_Data.toc`, and `Core.lua`.
+
+---
+
 ## [2.0.1] - 2026-12-14
 ### Fixed
 * **BiS Planner & Tooltip Parser – Set Bonus Detection & Async Re-Hydration (`Parser.lua`, `BiSPlanner.lua`, `UI.lua`, `Locale.lua`, all 10 `Locales\*.lua`):**

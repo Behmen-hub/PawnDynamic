@@ -5435,6 +5435,9 @@ local function BuildBiSPlannerTab(parent)
         else
             recipesView:Hide()
             equipView:Show()
+            if ns.BiSPlanner and ns.BiSPlanner.RequestActiveProfileHydration then
+                ns.BiSPlanner:RequestActiveProfileHydration()
+            end
             self:RefreshPaperdoll()
             self:RefreshCenterPanel()
             if picker and picker:IsShown() then

@@ -1270,7 +1270,9 @@ BiS.hydrateTimerPending = false
 BiS.pendingSetItems = {}
 BiS.setRetryCounts = {}
 BiS.setRetryTimerPending = false
-local MAX_SET_RETRIES = 4
+local SET_RETRY_DELAYS = { 0.5, 1.5, 3.0 }
+local MAX_SET_RETRIES = #SET_RETRY_DELAYS
+local sessionHydratedItems = {}
 
 local function GetActiveSources()
     if ns.Enchants and type(ns.Enchants.ACTIVE_SOURCES) == "table" then
@@ -1515,19 +1517,27 @@ function BiS:ScheduleSetRehydrate(itemID)
     if tries >= MAX_SET_RETRIES then
         return
     end
-    self.setRetryCounts[itemID] = tries + 1
+    local nextTry = tries + 1
+    self.setRetryCounts[itemID] = nextTry
     self.pendingSetItems[itemID] = true
+    local stepDelay = SET_RETRY_DELAYS[nextTry] or 0.5
+    self.setRetryTargetDelay = math.max(self.setRetryTargetDelay or 0, stepDelay)
     if RequestLoadItemDataByID then
         pcall(RequestLoadItemDataByID, itemID)
     end
     if not self.setRetryTimerPending then
         self.setRetryTimerPending = true
-        ns.After(0.4, function()
+        local delay = self.setRetryTargetDelay or stepDelay
+        self.setRetryTargetDelay = nil
+        ns.After(delay, function()
             BiS.setRetryTimerPending = false
             local hadPending = false
             for id in pairs(BiS.pendingSetItems) do
                 hadPending = true
                 BiS.pendingSetItems[id] = nil
+                if RequestLoadItemDataByID then
+                    pcall(RequestLoadItemDataByID, id)
+                end
                 if ns.Parser and ns.Parser.InvalidateItem then
                     ns.Parser:InvalidateItem(id)
                 end
@@ -1539,12 +1549,67 @@ function BiS:ScheduleSetRehydrate(itemID)
     end
 end
 
-ns:RegisterEvent("GET_ITEM_INFO_RECEIVED", function(itemID, success)
-    if not BiS.indexBuilt or not itemID then
+function BiS:IsItemInActiveProfile(itemID)
+    itemID = ns.PlainNumber(itemID)
+    if not itemID then
+        return false
+    end
+    local profile = self:GetActiveProfile()
+    if not profile or type(profile.slots) ~= "table" then
+        return false
+    end
+    for _, raw in pairs(profile.slots) do
+        local slotItemID = type(raw) == "number" and raw or (ns.Parser and ns.Parser.ItemID and ns.Parser.ItemID(raw)) or ns.PlainNumber(raw)
+        if slotItemID == itemID then
+            return true
+        end
+    end
+    return false
+end
+
+function BiS:RequestActiveProfileHydration()
+    local profile = self:GetActiveProfile()
+    if not profile or type(profile.slots) ~= "table" then
+        return
+    end
+    local budget = { count = 0 }
+    for _, slotDef in ipairs(self.SLOTS) do
+        local raw = profile.slots[slotDef.invSlot]
+        local itemID = type(raw) == "number" and raw or (ns.Parser and ns.Parser.ItemID and ns.Parser.ItemID(raw)) or ns.PlainNumber(raw)
+        if itemID and itemID > 0 then
+            if not sessionHydratedItems[itemID] then
+                sessionHydratedItems[itemID] = true
+                if ns.Parser and ns.Parser.InvalidateItem then
+                    ns.Parser:InvalidateItem(itemID)
+                end
+                self:RequestItemLoad(itemID, budget)
+            else
+                local info = ns.Parser and ns.Parser:Get("item:" .. tostring(itemID)) or nil
+                local hasBonuses = type(info) == "table" and info.setBonuses and next(info.setBonuses) ~= nil
+                if info == nil or (type(info) == "table" and (info.setPending or (info.setID and not hasBonuses))) then
+                    local retries = self.setRetryCounts[itemID] or 0
+                    if retries < MAX_SET_RETRIES then
+                        if not self.pendingItems[itemID] then
+                            self:RequestItemLoad(itemID, budget)
+                        end
+                        self:ScheduleSetRehydrate(itemID)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function OnBiSItemDataArrived(itemID, success)
+    if not itemID then
         return
     end
     itemID = ns.PlainNumber(itemID)
-    if not itemID or (not BiS.pendingItems[itemID] and not BiS.pendingSetItems[itemID]) then
+    if not itemID then
+        return
+    end
+    local isRelevant = BiS.pendingItems[itemID] or BiS.pendingSetItems[itemID] or BiS:IsItemInActiveProfile(itemID)
+    if not isRelevant then
         return
     end
     BiS.pendingItems[itemID] = nil
@@ -1557,13 +1622,16 @@ ns:RegisterEvent("GET_ITEM_INFO_RECEIVED", function(itemID, success)
     end
     if not BiS.hydrateTimerPending then
         BiS.hydrateTimerPending = true
-        ns.After(0.25, function()
+        ns.After(0.15, function()
             BiS.hydrateTimerPending = false
             BiS:RebuildTooltipIndex()
             ns:Fire("BIS_DATA_UPDATED")
         end)
     end
-end)
+end
+
+ns:RegisterEvent("GET_ITEM_INFO_RECEIVED", OnBiSItemDataArrived)
+ns:RegisterEvent("ITEM_DATA_LOAD_RESULT", OnBiSItemDataArrived)
 
 ------------------------------------------------------------------------
 -- Cap Analysis & Non-Mandatory Cap-Closing Highlighting

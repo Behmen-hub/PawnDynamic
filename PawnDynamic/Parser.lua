@@ -1048,6 +1048,7 @@ local cacheCount = 0
 local cacheOrder = {}
 local cacheHead = 1
 local cacheTail = 0
+local cachedItemIDs = {}
 
 function Parser:Wipe()
     cache = {}
@@ -1055,6 +1056,7 @@ function Parser:Wipe()
     cacheOrder = {}
     cacheHead = 1
     cacheTail = 0
+    cachedItemIDs = {}
 end
 
 function Parser:InvalidateItem(itemID)
@@ -1062,6 +1064,7 @@ function Parser:InvalidateItem(itemID)
     if not itemID then
         return
     end
+    cachedItemIDs[itemID] = nil
     local prefix = "item:" .. tostring(itemID)
     local prefixColon = prefix .. ":"
     for k in pairs(cache) do
@@ -1214,6 +1217,9 @@ function Parser:Get(link)
         cacheCount = cacheCount + 1
         cacheTail = cacheTail + 1
         cacheOrder[cacheTail] = cacheKey
+        if id then
+            cachedItemIDs[id] = true
+        end
     end
     return info
 end
@@ -1404,4 +1410,19 @@ function Parser:DumpAll(silent)
             .. (setItemCount > 0 and (" (" .. setItemCount .. " Set-Item(s))") or ""))
     end
     return #items, setItemCount
+end
+
+local function OnParserItemDataArrived(itemID, success)
+    if success == false then
+        return
+    end
+    itemID = ns.PlainNumber(itemID)
+    if itemID and cachedItemIDs[itemID] then
+        Parser:InvalidateItem(itemID)
+    end
+end
+
+if ns and ns.RegisterEvent then
+    ns:RegisterEvent("GET_ITEM_INFO_RECEIVED", OnParserItemDataArrived)
+    ns:RegisterEvent("ITEM_DATA_LOAD_RESULT", OnParserItemDataArrived)
 end

@@ -23,3 +23,8 @@ desktop.ini
 WTF/
 SavedVariables/
 *.lua.bak
+
+# Private development addons & local config (excluded from public releases)
+PawnDynamic_Dumper/
+PawnDynamic_Inspector/
+dumper_config.json
