@@ -99,6 +99,26 @@ L["Main hand"] = "주장비"
 L["Off hand"] = "보조장비"
 L["replaces: %s"] = "교체 대상: %s"
 L["%s to off hand"] = "%s → 보조장비"
+L["replaces %s"] = "%s 교체"
+L["%s -> replaces %s"] = "%s → %s 교체"
+L["+%dpc Set"] = "+%d세트"
+L["-%dpc Set"] = "-%d세트"
+L["Crafted item:"] = "제작 아이템:"
+L["Export BiS Profile"] = "BiS 프로필 내보내기"
+L["Import BiS Profile"] = "BiS 프로필 가져오기"
+L["Press Ctrl+C to copy this BiS profile string:"] = "Ctrl+C를 눌러 BiS 프로필 문자열을 복사하세요:"
+L["Paste a PawnDynamicBiS string below:"] = "아래에 PawnDynamicBiS 문자열을 붙여넣으세요:"
+L["Class mismatch"] = "직업 불일치"
+L["This BiS profile is for %s, but your character is %s. Import anyway?"] = "이 BiS 프로필은 %s용이지만 현재 캐릭터는 %s입니다. 그래도 가져오시겠습니까?"
+L["Imported BiS profile \"%s\" (%d items, %d enchants)."] = "BiS 프로필 \"%s\" 가져오기 완료 (아이템 %d, 마부 %d)."
+L["Skipped %d unknown or invalid ID(s) during BiS import."] = "BiS 가져오기 중 알 수 없거나 잘못된 ID %d개를 건너뛰었습니다."
+L["Sort: A-Z"] = "정렬: A-Z"
+L["Sort: Open"] = "정렬: 미획득"
+L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."] = "그룹 정렬 전환: 알파벳순 (A-Z) / 미획득 항목 많은 순 (완료된 그룹은 아래로)."
+L["Alert on open BiS drops & loot rolls"] = "미획득 BiS 드롭 및 주사위 알림"
+L["Play sound on open BiS drop alert"] = "미획득 BiS 드롭 시 소리 재생"
+L["BiS Drop!"] = "BiS 드롭!"
+L["Bonus weapon damage"] = "추가 무기 공격력"
 
 L["Live Character Stats & Cap Status"] = "실시간 능력치 및 한계치(Cap) 현황"
 L["Profile Cap Configuration"] = "프로필 한계치 설정"
@@ -218,6 +238,7 @@ L["Yellow values are customized."] = "노란색 값은 사용자가 수정한 �
 L["Normalize values (like Wowhead)"] = "가중치 정규화 (Wowhead 방식)"
 L["Hide 1H upgrades"] = "한손 무기 업그레이드 숨김"
 L["Hide 2H upgrades"] = "양손 무기 업그레이드 숨김"
+L["Disable Dual-Wield"] = "쌍수 무기 비활성화"
 L["Unusable armor & weapon types"] = "사용 불가 방어구 및 무기 종류"
 L["Unusable"] = "사용 불가"
 L["Select a stat or edit values directly. Press Tab for next row."] = "가중치를 직접 편집하세요. Tab 키로 다음 칸으로 이동합니다."
@@ -602,6 +623,8 @@ locale.grammar = function(P)
         { "공격 속도" .. GAP .. NUM .. "%%", "HASTE" },
         { "가속도" .. GAP .. NUM, P.Rating("HASTE") },
         { "가속" .. GAP .. NUM .. "%%", "HASTE" },
+        { "무기 공격력" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
+        { "근접 공격력" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
     }
     local names = {
         ["힘"] = "STRENGTH", ["민첩성"] = "AGILITY", ["체력"] = "STAMINA",
@@ -610,6 +633,7 @@ locale.grammar = function(P)
         ["적중 숙련도"] = P.Rating("HIT"), ["치명타 적중도"] = P.Rating("CRIT"),
         ["가속도"] = P.Rating("HASTE"), ["숙련"] = "EXPERTISE",
         ["주문력"] = P.AddSpellPower, ["모든 저항력"] = P.AddAllResistances,
+        ["무기 공격력"] = "BONUS_WEAPON_DMG", ["근접 공격력"] = "BONUS_WEAPON_DMG",
     }
     local skip = { "사용 효과:", "발동 효과:", "세트:", "최소 요구", "직업:", "종족:", "내구도", "아이템 레벨", "판매 가격", "고유 아이템", "귀속", "\"" }
     local words = {

@@ -4,6 +4,28 @@ All notable changes to **PawnDynamic** (World of Warcraft: Classic Forever, Inte
 
 ---
 
+## [2.1.0] - 2026-12-28
+### Added
+* **Live Set Bonus Evaluation in Tooltips & Upgrades (`Upgrades.lua`, `Tooltip.lua`, `Caps.lua`):** Evaluates whether equipping an item activates a new set bonus or replacing an equipped piece (or pair for 2H swaps) loses an active bonus, applying the resulting stat delta directly into upgrade percentages and annotating tooltips when set thresholds change.
+* **Extended Bag Addon Integration (`Bags.lua`):** Added defensive, `pcall`-guarded upgrade-arrow hooks for **ElvUI**, **BetterBags**, **EllesmereUI**, and **GudaBags** alongside existing Blizzard Bags, Bagnon, Baganator, DialogueUI, Trainer, and Loot Roll integrations.
+* **Recipe Output Evaluation in Tooltips (`Parser.lua`, `Tooltip.lua`):** Scores crafted item outputs directly when hovering recipes across the Auction House, vendors, bags, and chat links without loading `PawnDynamic_Data`.
+* **BiS Profile Import & Export (`ImportExport.lua`, `BiSPlanner.lua`, `UI.lua`):** Share full BiS profiles via compact `( PawnDynamicBiS: v1: ... )` strings including planned items, enchants, and manually tracked recipes, with class/ID validation and collision-safe profile naming (`(2)` suffix).
+* **BiS Checklist Instance / Source Ranking (`Checklist.lua`, `BiSPlanner.lua`, `Core.lua`):** Added a persistent `Sort: A-Z` / `Sort: Open` toggle so dungeons, raids, vendors, and factions with the most missing items appear first.
+* **Optional BiS Drop & Loot-Roll Alert (`Core.lua`, `UI.lua`, `BiSPlanner.lua`, `Bags.lua`):** Highlights looted or rolled items that are still marked `Open` in any of your BiS profiles using the lightweight `bisTooltipIndex` (no `PawnDynamic_Data` load required), complete with chat/screen/roll-frame indicators and a sound toggle in *Options*.
+* **Flat `+X Weapon Damage` Evaluation on Non-Weapon Slots (`Parser.lua`, `Locale.lua`, all 10 `Locales\*.lua`, `Caps.lua`):** Scores flat bonus weapon damage on rings, trinkets, and other non-weapon slots by scaling it with equipped main-hand weapon speed (or Druid Cat `1.0s` / Bear `2.5s` form speed).
+* **Per-Profile `Disable Dual-Wield` Option & Two-Line `MH → OH` Tooltips (`Scales.lua`, `PrioGenerator.lua`, `ImportExport.lua`, `UI.lua`, `Upgrades.lua`, `Tooltip.lua`, all 10 `Locales\*.lua`):** Added a toggleable *Disable Dual-Wield* checkbox in the *Weights* tab (enabled by default for tank profiles to protect shields; preserved across copy and import/export) and improved true Dual-Wield swap notes into a clean two-line `MH → OH` display.
+
+### Fixed
+* **Unique-Equipped Item Guard in Live Comparisons (`Upgrades.lua`):** Added `SameItemID` and `isUnique` checks across dual slots (rings, trinkets, weapons, and `BestPartner`) so duplicate Unique items already equipped are no longer falsely suggested as upgrades.
+* **Pure Profession Tool Exclusion (`Parser.lua`, `Upgrades.lua`):** Excluded pure gathering/crafting tools (fishing poles, mining picks, blacksmith hammers, spanners, skinning knives) from upgrade scoring while preserving combat weapons that carry profession bonuses.
+
+### Changed
+* **WoW Classic Forever Item Database (`PawnDynamic_Data`):** Updated item metadata (Item `#14867`; `963` verified entries total).
+* Synchronized all 10 client localizations (`537 / 537` keys, `ParityErrors=0`).
+* Updated addon metadata version uniformly to `2.1.0` across `PawnDynamic.toc`, `PawnDynamic_Data.toc`, and `Core.lua`.
+
+---
+
 ## [2.0.2] - 2026-12-16
 ### Fixed
 * **BiS Planner & Tooltip Parser – Reliable Set Bonus Refresh on Cold Client Cache (`Parser.lua`, `BiSPlanner.lua`, `UI.lua`):** Added automatic cache invalidation in `Parser.lua` (`cachedItemIDs` tracking + `GET_ITEM_INFO_RECEIVED` and `ITEM_DATA_LOAD_RESULT` handlers), staggered set re-hydration retries (`0.5s` / `1.5s` / `3.0s`) alongside `ITEM_DATA_LOAD_RESULT` handling in `BiSPlanner.lua`, and proactive active-profile hydration (`RequestActiveProfileHydration`) when opening/refreshing the BiS Planner tab in `UI.lua` so set bonuses and simulated caps update live without requiring a manual `/pd refresh`.

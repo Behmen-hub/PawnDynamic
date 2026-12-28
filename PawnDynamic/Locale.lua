@@ -208,6 +208,13 @@ function ns.BuildEnglishGrammar(P)
         { "block rating by " .. NUM, P.Rating("BLOCK") },
         { "expertise rating by " .. NUM, P.Rating("EXPERTISE") },
         { "armor penetration.-by " .. NUM, "ARMOR_PEN" },
+
+        -- Flat bonus weapon / melee damage on non-weapon slots (rings, trinkets, neck, enchants)
+        { "melee weapon damage.-by " .. NUM, "BONUS_WEAPON_DMG" },
+        { "weapon damage.-by " .. NUM, "BONUS_WEAPON_DMG" },
+        { "melee damage.-by " .. NUM, "BONUS_WEAPON_DMG" },
+        { "%+" .. NUM .. " weapon damage", "BONUS_WEAPON_DMG" },
+        { "%+" .. NUM .. " melee damage", "BONUS_WEAPON_DMG" },
     }
 
     local names = {
@@ -282,6 +289,9 @@ function ns.BuildEnglishGrammar(P)
         ["to all resistances"] = P.AddAllResistances,
         ["resilience"] = "RESILIENCE",
         ["resilience rating"] = "RESILIENCE",
+        ["weapon damage"] = "BONUS_WEAPON_DMG",
+        ["melee damage"] = "BONUS_WEAPON_DMG",
+        ["melee weapon damage"] = "BONUS_WEAPON_DMG",
     }
     for school, key in pairs(SCHOOL_DAMAGE) do
         names[school .. " damage"] = key

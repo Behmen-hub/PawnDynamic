@@ -621,6 +621,84 @@ local function HookTrainer()
 end
 
 local lootRetryPending = false
+local alertedLootItems = {}
+local alertedRollIDs = {}
+
+local function ExtractItemID(link)
+    if type(link) ~= "string" then
+        return nil
+    end
+    local idStr = link:match("item:(%d+)")
+    return idStr and tonumber(idStr) or nil
+end
+
+local function HighlightLootRollBiS(frame, show)
+    if not frame then
+        return
+    end
+    local badge = frame.PawnDynamicBiSBadge
+    if not badge then
+        if not show then
+            return
+        end
+        badge = CreateFrame("Frame", nil, frame)
+        badge:SetSize(28, 13)
+        badge:SetPoint("TOPLEFT", frame.IconFrame or frame, "TOPLEFT", -2, 2)
+        badge:SetFrameLevel((frame:GetFrameLevel() or 1) + 10)
+        badge._bg = badge:CreateTexture(nil, "BACKGROUND")
+        badge._bg:SetAllPoints()
+        badge._bg:SetColorTexture(0.03, 0.14, 0.22, 0.94)
+        badge._text = badge:CreateFontString(nil, "OVERLAY")
+        badge._text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
+        badge._text:SetPoint("CENTER", 0, 0)
+        badge._text:SetTextColor(0.0, 0.85, 1.0)
+        badge._text:SetText("BiS")
+        frame.PawnDynamicBiSBadge = badge
+    end
+    badge:SetShown(show and true or false)
+end
+
+local function PlayBiSDropSound()
+    if ns.options and ns.options.bisDropSound and type(_G.PlaySound) == "function" then
+        local soundID = (_G.SOUNDKIT and _G.SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878
+        pcall(_G.PlaySound, soundID)
+    end
+end
+
+local function TriggerBiSDropAlert(itemID, itemLink, isRoll, rollFrame, suppressSound)
+    if not ns.ready or not ns.options or not ns.options.bisDropAlert then
+        return false
+    end
+    if not itemID or not ns.BiSPlanner or not ns.BiSPlanner.GetOpenProfilesForItem then
+        return false
+    end
+    local profiles, isRecipe = ns.BiSPlanner:GetOpenProfilesForItem(itemID)
+    if not profiles or #profiles == 0 then
+        return false
+    end
+    local displayLink = ns.PlainText(itemLink) or ("Item #" .. tostring(itemID))
+    local label = isRecipe and L["BiS Recipe:"] or L["BiS Drop!"]
+    ns.Print(("|cff00d1ff%s|r %s |cff9aa4b2(%s)|r"):format(label, displayLink, table.concat(profiles, ", ")))
+    if isRoll and rollFrame then
+        HighlightLootRollBiS(rollFrame, true)
+    elseif not isRoll and _G.UIErrorsFrame and _G.UIErrorsFrame.AddMessage then
+        pcall(_G.UIErrorsFrame.AddMessage, _G.UIErrorsFrame, label .. " " .. displayLink, 0.0, 0.85, 1.0, 1.0, 4)
+    end
+    if not suppressSound then
+        PlayBiSDropSound()
+    end
+    return true
+end
+
+local function FindGroupLootFrameByRollID(rollID)
+    for i = 1, 4 do
+        local gf = _G["GroupLootFrame" .. i]
+        if gf and gf:IsShown() and gf.rollID == rollID then
+            return gf
+        end
+    end
+    return nil
+end
 
 local function UpdateGroupLootFrame(frame)
     if not frame or not frame.rollID or not frame.IconFrame then
@@ -628,15 +706,25 @@ local function UpdateGroupLootFrame(frame)
     end
     local mainUp, secondUp, loading = false, false, false
     local mainScale, secondScale
-    if ns.ready and ns.options.showLootAdvisor and _G.GetLootRollItemLink then
+    local isBiSOpen = false
+    if ns.ready and _G.GetLootRollItemLink then
         local link = ns.PlainText(_G.GetLootRollItemLink(frame.rollID))
         if link then
-            mainUp, secondUp, loading, mainScale, secondScale = GetVerdictsForLink(link)
+            if ns.options.showLootAdvisor then
+                mainUp, secondUp, loading, mainScale, secondScale = GetVerdictsForLink(link)
+            end
+            if ns.options.bisDropAlert and ns.BiSPlanner and ns.BiSPlanner.GetOpenProfilesForItem then
+                local itemID = ExtractItemID(link)
+                if itemID and ns.BiSPlanner:GetOpenProfilesForItem(itemID) then
+                    isBiSOpen = true
+                end
+            end
         else
             loading = true
         end
     end
     ShowAddedArrow(frame.IconFrame, frame.IconFrame, mainUp, mainScale, secondUp, secondScale)
+    HighlightLootRollBiS(frame, isBiSOpen)
     if loading and not lootRetryPending then
         lootRetryPending = true
         ns.After(RETRY_DELAY, function()
@@ -656,6 +744,240 @@ local function HookLootRolls()
         local gf = _G["GroupLootFrame" .. i]
         if gf and gf.HookScript then
             gf:HookScript("OnShow", ns.Safe(UpdateGroupLootFrame))
+            gf:HookScript("OnHide", ns.Safe(function(self)
+                HighlightLootRollBiS(self, false)
+            end))
+        end
+    end
+end
+
+------------------------------------------------------------------------
+-- Extended Bag Addons (Defensive, Zero-Cost When Absent)
+------------------------------------------------------------------------
+
+local elvBagsModule = nil
+local elvHooked = false
+local elvButtons = setmetatable({}, { __mode = "k" })
+local elvRetryPending = false
+
+local function UpdateElvSlotButton(btn, bagID, slotID)
+    if not btn then
+        return false
+    end
+    local mainUp, secondUp, loading, mainScale, secondScale = false, false, false, nil, nil
+    if ns.ready and ns.options.showBagArrows and bagID and slotID and C_Container and C_Container.GetContainerItemInfo then
+        local info = C_Container.GetContainerItemInfo(bagID, slotID)
+        local link = info and ns.PlainText(info.hyperlink)
+        if link then
+            mainUp, secondUp, loading, mainScale, secondScale = GetVerdictsForLink(link)
+        end
+    end
+    ShowAddedArrow(btn, btn.icon or btn, mainUp, mainScale, secondUp, secondScale)
+    return loading
+end
+
+local function HookElvUI()
+    if elvHooked or type(_G.ElvUI) ~= "table" then
+        return
+    end
+    local E = _G.ElvUI[1]
+    if type(E) ~= "table" or type(E.GetModule) ~= "function" then
+        return
+    end
+    local ok, B = pcall(E.GetModule, E, "Bags", true)
+    if not ok or type(B) ~= "table" or type(B.UpdateSlot) ~= "function" then
+        return
+    end
+    elvHooked = true
+    elvBagsModule = B
+    hooksecurefunc(B, "UpdateSlot", ns.Safe(function(_, frame, bagID, slotID)
+        local bags = frame and frame.Bags
+        local bagTbl = bags and bags[bagID]
+        local btn = bagTbl and bagTbl[slotID]
+        if not btn then
+            return
+        end
+        elvButtons[btn] = { bagID = bagID, slotID = slotID }
+        if UpdateElvSlotButton(btn, bagID, slotID) and not elvRetryPending then
+            elvRetryPending = true
+            ns.After(RETRY_DELAY, function()
+                elvRetryPending = false
+                for b, coords in pairs(elvButtons) do
+                    if b:IsVisible() then
+                        UpdateElvSlotButton(b, coords.bagID, coords.slotID)
+                    end
+                end
+            end)
+        end
+    end))
+end
+
+local betterBagsHooked = false
+local betterBagsFrames = setmetatable({}, { __mode = "k" })
+local bbRetryPending = false
+
+local function UpdateBetterBagsItem(itemFrame)
+    if not itemFrame then
+        return false
+    end
+    local btn = itemFrame.button or itemFrame
+    if not btn or type(btn.CreateTexture) ~= "function" then
+        return false
+    end
+    local mainUp, secondUp, loading, mainScale, secondScale = false, false, false, nil, nil
+    if ns.ready and ns.options.showBagArrows then
+        local data = itemFrame.data
+        local info = type(data) == "table" and data.itemInfo or nil
+        local link = type(info) == "table" and ns.PlainText(info.itemLink) or nil
+        if not link and type(info) == "table" and info.bagid ~= nil and info.slotid ~= nil and C_Container and C_Container.GetContainerItemInfo then
+            local ci = C_Container.GetContainerItemInfo(info.bagid, info.slotid)
+            link = ci and ns.PlainText(ci.hyperlink)
+        end
+        if link then
+            mainUp, secondUp, loading, mainScale, secondScale = GetVerdictsForLink(link)
+        end
+    end
+    ShowAddedArrow(btn, btn.icon or btn.IconTexture or btn, mainUp, mainScale, secondUp, secondScale)
+    return loading
+end
+
+local function HookBetterBags()
+    if betterBagsHooked or type(_G.LibStub) ~= "function" then
+        return
+    end
+    local okAce, ace = pcall(_G.LibStub, "AceAddon-3.0", true)
+    if not okAce or type(ace) ~= "table" or type(ace.GetAddon) ~= "function" then
+        return
+    end
+    local okBB, bb = pcall(ace.GetAddon, ace, "BetterBags", true)
+    if not okBB or type(bb) ~= "table" or type(bb.GetModule) ~= "function" then
+        return
+    end
+    local okEv, events = pcall(bb.GetModule, bb, "Events", true)
+    if not okEv or type(events) ~= "table" or type(events.RegisterMessage) ~= "function" then
+        return
+    end
+    betterBagsHooked = true
+    local function OnBBItem(_, itemFrame)
+        if not itemFrame then
+            return
+        end
+        betterBagsFrames[itemFrame] = true
+        if UpdateBetterBagsItem(itemFrame) and not bbRetryPending then
+            bbRetryPending = true
+            ns.After(RETRY_DELAY, function()
+                bbRetryPending = false
+                for fr in pairs(betterBagsFrames) do
+                    local b = fr.button or fr
+                    if b and b.IsVisible and b:IsVisible() then
+                        UpdateBetterBagsItem(fr)
+                    end
+                end
+            end)
+        end
+    end
+    pcall(events.RegisterMessage, events, "item/Updated", ns.Safe(OnBBItem))
+    pcall(events.RegisterMessage, events, "bag/Rendered", ns.Safe(function()
+        for fr in pairs(betterBagsFrames) do
+            local b = fr.button or fr
+            if b and b.IsVisible and b:IsVisible() then
+                UpdateBetterBagsItem(fr)
+            end
+        end
+    end))
+end
+
+local ellesmereHooked = false
+local ellesmereButtons = setmetatable({}, { __mode = "k" })
+
+local function UpdateGenericSlotButton(btn)
+    if not btn or type(btn.CreateTexture) ~= "function" then
+        return
+    end
+    local mainUp, secondUp, _, mainScale, secondScale = false, false, false, nil, nil
+    if ns.ready and ns.options.showBagArrows then
+        local link = ns.PlainText(btn.itemLink or (btn.info and btn.info.hyperlink))
+        if not link then
+            local bagID = btn.bagID or (btn.GetBagID and btn:GetBagID())
+            local slotID = btn.slotID or (btn.GetID and btn:GetID())
+            if bagID ~= nil and slotID ~= nil and C_Container and C_Container.GetContainerItemInfo then
+                local ci = C_Container.GetContainerItemInfo(bagID, slotID)
+                link = ci and ns.PlainText(ci.hyperlink)
+            end
+        end
+        if link then
+            mainUp, secondUp, _, mainScale, secondScale = GetVerdictsForLink(link)
+        end
+    end
+    ShowAddedArrow(btn, btn.icon or btn.IconTexture or btn, mainUp, mainScale, secondUp, secondScale)
+end
+
+local function HookEllesmereUI()
+    if ellesmereHooked then
+        return
+    end
+    local host = _G.EllesmereUIBags or _G.EllesmereUI
+    if type(host) ~= "table" then
+        return
+    end
+    local didHook = false
+    if host.BagFrame then
+        HookBlizzardFrame(host.BagFrame)
+        didHook = didHook or (hookedBagFrames[host.BagFrame] and true or false)
+    end
+    if host.BankFrame then
+        HookBlizzardFrame(host.BankFrame)
+        didHook = didHook or (hookedBagFrames[host.BankFrame] and true or false)
+    end
+    local bagsMod = (type(host.Bags) == "table" and host.Bags) or host
+    for _, fnName in ipairs({ "UpdateSlot", "UpdateBagSlot", "UpdateItemButton" }) do
+        if type(bagsMod[fnName]) == "function" then
+            hooksecurefunc(bagsMod, fnName, ns.Safe(function(_, arg1, arg2)
+                local btn = (type(arg1) == "table" and arg1.CreateTexture) and arg1 or ((type(arg2) == "table" and arg2.CreateTexture) and arg2 or nil)
+                if btn then
+                    ellesmereButtons[btn] = true
+                    UpdateGenericSlotButton(btn)
+                end
+            end))
+            didHook = true
+            break
+        end
+    end
+    if didHook then
+        ellesmereHooked = true
+    end
+end
+
+local gudaHooked = false
+local gudaButtons = setmetatable({}, { __mode = "k" })
+
+local function HookGudaBags()
+    if gudaHooked then
+        return
+    end
+    local host = _G.GudaBags
+    if type(host) ~= "table" then
+        return
+    end
+    local targets = {
+        host.ItemButton,
+        type(host.Modules) == "table" and host.Modules.ItemButton or nil,
+        _G.GudaBagsItemButtonMixin,
+    }
+    for _, target in ipairs(targets) do
+        if type(target) == "table" then
+            for _, fnName in ipairs({ "Update", "SetItem", "UpdateSlot" }) do
+                if type(target[fnName]) == "function" then
+                    hooksecurefunc(target, fnName, ns.Safe(function(self)
+                        if type(self) == "table" and self.CreateTexture then
+                            gudaButtons[self] = true
+                            UpdateGenericSlotButton(self)
+                        end
+                    end))
+                    gudaHooked = true
+                    return
+                end
+            end
         end
     end
 end
@@ -758,12 +1080,45 @@ function Bags:Redraw()
         baganatorWaiting = {}
         ns.Call(RefreshBaganator)
     end
+    if elvHooked then
+        for b, coords in pairs(elvButtons) do
+            if b:IsVisible() then
+                UpdateElvSlotButton(b, coords.bagID, coords.slotID)
+            end
+        end
+    end
+    if betterBagsHooked then
+        for fr in pairs(betterBagsFrames) do
+            local b = fr.button or fr
+            if b and b.IsVisible and b:IsVisible() then
+                UpdateBetterBagsItem(fr)
+            end
+        end
+    end
+    if ellesmereHooked then
+        for b in pairs(ellesmereButtons) do
+            if b.IsVisible and b:IsVisible() then
+                UpdateGenericSlotButton(b)
+            end
+        end
+    end
+    if gudaHooked then
+        for b in pairs(gudaButtons) do
+            if b.IsVisible and b:IsVisible() then
+                UpdateGenericSlotButton(b)
+            end
+        end
+    end
 end
 
 function Bags:Status()
     local parts = { ("Blizzard(%d)"):format(hookedBagCount) }
     if bagnonHost then parts[#parts + 1] = "Bagnon" end
     if baganatorHost then parts[#parts + 1] = "Baganator" end
+    if elvHooked then parts[#parts + 1] = "ElvUI" end
+    if betterBagsHooked then parts[#parts + 1] = "BetterBags" end
+    if ellesmereHooked then parts[#parts + 1] = "EllesmereUI" end
+    if gudaHooked then parts[#parts + 1] = "GudaBags" end
     return table.concat(parts, "+")
 end
 
@@ -779,6 +1134,10 @@ function Bags:Init()
 
     HookBagnon()
     HookBaganator()
+    HookElvUI()
+    HookBetterBags()
+    HookEllesmereUI()
+    HookGudaBags()
     HookQuests()
     HookDialogueUIButtons()
     HookTrainer()
@@ -789,10 +1148,66 @@ function Bags:Init()
             HookBagnon()
         elseif addonName == "Baganator" then
             HookBaganator()
+        elseif addonName == "ElvUI" then
+            HookElvUI()
+        elseif addonName == "BetterBags" then
+            HookBetterBags()
+        elseif addonName == "EllesmereUI" or addonName == "EllesmereUIBags" then
+            HookEllesmereUI()
+        elseif addonName == "GudaBags" then
+            HookGudaBags()
         elseif addonName == "DialogueUI" then
             HookDialogueUIButtons()
         elseif addonName == "Blizzard_TrainerUI" then
             HookTrainer()
+        end
+    end)
+
+    ns:RegisterEvent("LOOT_OPENED", function()
+        alertedLootItems = {}
+        if not ns.ready or not ns.options or not ns.options.bisDropAlert then
+            return
+        end
+        local num = type(_G.GetNumLootItems) == "function" and ns.PlainNumber(_G.GetNumLootItems(), 0) or 0
+        local playedSound = false
+        for i = 1, num do
+            local link = type(_G.GetLootSlotLink) == "function" and ns.PlainText(_G.GetLootSlotLink(i)) or nil
+            local itemID = link and ExtractItemID(link)
+            if itemID and not alertedLootItems[itemID] then
+                alertedLootItems[itemID] = true
+                if TriggerBiSDropAlert(itemID, link, false, nil, playedSound) then
+                    playedSound = true
+                end
+            end
+        end
+    end)
+
+    ns:RegisterEvent("LOOT_CLOSED", function()
+        alertedLootItems = {}
+    end)
+
+    ns:RegisterEvent("START_LOOT_ROLL", function(rollID)
+        rollID = ns.PlainNumber(rollID)
+        if not rollID or alertedRollIDs[rollID] then
+            return
+        end
+        if not ns.ready or not ns.options or not ns.options.bisDropAlert then
+            return
+        end
+        local link = type(_G.GetLootRollItemLink) == "function" and ns.PlainText(_G.GetLootRollItemLink(rollID)) or nil
+        local itemID = link and ExtractItemID(link)
+        if itemID then
+            local frame = FindGroupLootFrameByRollID(rollID)
+            if TriggerBiSDropAlert(itemID, link, true, frame, false) then
+                alertedRollIDs[rollID] = true
+            end
+        end
+    end)
+
+    ns:RegisterEvent("CANCEL_LOOT_ROLL", function(rollID)
+        rollID = ns.PlainNumber(rollID)
+        if rollID then
+            alertedRollIDs[rollID] = nil
         end
     end)
 

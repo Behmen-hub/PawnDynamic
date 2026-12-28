@@ -734,6 +734,23 @@ function BiS:GetTrackedRecipeCount(profile)
     return req.total or 0, req.owned or 0
 end
 
+function BiS:GetOpenProfilesForItem(itemID)
+    itemID = ns.PlainNumber(itemID)
+    if not itemID or itemID <= 0 then
+        return nil
+    end
+    local idx = ns.char and ns.char.bisTooltipIndex
+    local items = idx and idx.items
+    local entry = items and items[itemID]
+    if type(entry) ~= "table" or type(entry.profiles) ~= "table" or #entry.profiles == 0 then
+        return nil
+    end
+    if self:GetOwnershipStatus(itemID) ~= nil then
+        return nil
+    end
+    return entry.profiles, entry.isRecipe and true or false
+end
+
 ------------------------------------------------------------------------
 -- Ownership & Client Localization Helpers
 ------------------------------------------------------------------------
@@ -2719,7 +2736,7 @@ function BiS:GetOriginGroupName(rec)
     return L["World Drop"]
 end
 
-function BiS:GetChecklistData(filterMode, groupMode)
+function BiS:GetChecklistData(filterMode, groupMode, sortMode)
     filterMode = filterMode or "ALL"
     groupMode = groupMode or "SOURCE"
     local profile = self:GetActiveProfile()
@@ -2832,7 +2849,7 @@ function BiS:GetChecklistData(filterMode, groupMode)
     for _, row in ipairs(rawRows) do
         local g = groupMap[row.groupLabel]
         if not g then
-            g = { label = row.groupLabel, ownedCount = 0, totalCount = 0, items = {} }
+            g = { label = row.groupLabel, ownedCount = 0, totalCount = 0, openCount = 0, items = {} }
             groupMap[row.groupLabel] = g
             groups[#groups + 1] = g
         end
@@ -2841,6 +2858,9 @@ function BiS:GetChecklistData(filterMode, groupMode)
             g.ownedCount = g.ownedCount + 1
         end
         g.items[#g.items + 1] = row
+    end
+    for _, g in ipairs(groups) do
+        g.openCount = math.max(0, (g.totalCount or 0) - (g.ownedCount or 0))
     end
 
     if groupMode == "SLOT" then
@@ -2858,9 +2878,25 @@ function BiS:GetChecklistData(filterMode, groupMode)
             end)
         end
     else
-        table.sort(groups, function(a, b)
-            return a.label < b.label
-        end)
+        if sortMode == "OPEN" then
+            table.sort(groups, function(a, b)
+                local aOpen = a.openCount or 0
+                local bOpen = b.openCount or 0
+                local aDone = (aOpen <= 0)
+                local bDone = (bOpen <= 0)
+                if aDone ~= bDone then
+                    return not aDone
+                end
+                if aOpen ~= bOpen then
+                    return aOpen > bOpen
+                end
+                return (a.label or "") < (b.label or "")
+            end)
+        else
+            table.sort(groups, function(a, b)
+                return a.label < b.label
+            end)
+        end
         for _, g in ipairs(groups) do
             table.sort(g.items, function(a, b)
                 if a.owned ~= b.owned then return not a.owned end
@@ -3504,6 +3540,197 @@ function BiS:SimulateProfileStats(profile, scale, opts)
         spirit = simSpi,
         spiritDelta = bisStats.SPIRIT or 0,
         activeSetBonuses = activeSetBonuses,
+    }
+end
+
+local function MakeUniqueBiSProfileName(profiles, baseName)
+    baseName = ns.Trim(baseName or "")
+    if baseName == "" then
+        baseName = L["Default BiS"]
+    end
+    local function Exists(candidate)
+        local low = ns.Lower(candidate)
+        for _, prof in pairs(profiles) do
+            if ns.Lower(prof.name or "") == low then
+                return true
+            end
+        end
+        return false
+    end
+    if not Exists(baseName) then
+        return baseName
+    end
+    local n = 2
+    while Exists(baseName .. " (" .. tostring(n) .. ")") do
+        n = n + 1
+    end
+    return baseName .. " (" .. tostring(n) .. ")"
+end
+
+local function EnchantAppliesToSlot(entry, invSlot)
+    if not entry or not entry.slot or not ns.Enchants or type(ns.Enchants.SLOTS) ~= "table" then
+        return false
+    end
+    if invSlot == 16 then
+        return entry.slot == "WEAPON_1H" or entry.slot == "WEAPON_2H"
+    elseif invSlot == 17 then
+        return entry.slot == "WEAPON_1H" or entry.slot == "SHIELD" or entry.slot == "OFFHAND"
+    end
+    for _, sd in ipairs(ns.Enchants.SLOTS) do
+        if sd.key == entry.slot and sd.invSlot == invSlot then
+            return true
+        end
+    end
+    return false
+end
+
+local function ValidateEnchantForSlot(invSlot, rawEnch)
+    if not rawEnch or not ns.Enchants or type(ns.Enchants.CATALOG) ~= "table" then
+        return nil
+    end
+    local entry = ns.Enchants.GetByID and ns.Enchants:GetByID(rawEnch) or nil
+    if not entry then
+        local num = tonumber(rawEnch)
+        if num and num > 0 then
+            for _, e in ipairs(ns.Enchants.CATALOG) do
+                if (e.enchantID == num or e.spellID == num) and EnchantAppliesToSlot(e, invSlot) then
+                    return e.id
+                end
+            end
+        end
+        return nil
+    end
+    if EnchantAppliesToSlot(entry, invSlot) then
+        return entry.id
+    end
+    return nil
+end
+
+function BiS:ExportProfile(profileId)
+    local profiles = EnsureCharTables()
+    local prof = (profiles and profileId and profiles[profileId]) or self:GetActiveProfile()
+    if not prof then
+        return nil, "No active BiS profile"
+    end
+    if not ns.ImportExport or not ns.ImportExport.EncodeBiSProfile then
+        return nil, "ImportExport module unavailable"
+    end
+    return ns.ImportExport:EncodeBiSProfile(prof, ns.class)
+end
+
+function BiS:ImportProfile(inputStr, allowOtherClass)
+    if not ns.ImportExport or not ns.ImportExport.DecodeBiSProfile then
+        return false, "ImportExport module unavailable"
+    end
+    local parsed, err = ns.ImportExport:DecodeBiSProfile(inputStr)
+    if not parsed then
+        return false, err
+    end
+    if parsed.class and ns.class and parsed.class ~= ns.class and not allowOtherClass then
+        return false, "CLASS_MISMATCH:" .. parsed.class
+    end
+
+    local profiles = EnsureCharTables()
+    if not profiles then
+        return false, "DB not ready"
+    end
+    self:EnsureDataLoaded()
+
+    local newSlots = {}
+    local newEnchants = {}
+    local newRecipes = {}
+    local itemCount, enchantCount, recipeCount, skippedCount = 0, 0, 0, 0
+
+    for invSlot, rawItem in pairs(parsed.slots or {}) do
+        local slotDef = SLOT_BY_INV[invSlot]
+        local itemID = tonumber(rawItem)
+        local valid = false
+        if slotDef and itemID and itemID > 0 and math.floor(itemID) == itemID then
+            local dbEntry = self.itemByID and self.itemByID[itemID]
+            if dbEntry and dbEntry.slot and slotDef.locs[dbEntry.slot] then
+                valid = true
+            elseif type(GetItemInfoInstant) == "function" then
+                local okI, _, _, _, equipLoc = pcall(GetItemInfoInstant, itemID)
+                equipLoc = okI and ns.PlainText(equipLoc)
+                if equipLoc and slotDef.locs[equipLoc] then
+                    valid = true
+                end
+            end
+        end
+        if valid then
+            newSlots[invSlot] = math.floor(itemID)
+            itemCount = itemCount + 1
+        else
+            skippedCount = skippedCount + 1
+        end
+    end
+
+    for invSlot, rawEnch in pairs(parsed.enchants or {}) do
+        local slotDef = SLOT_BY_INV[invSlot]
+        local validID = slotDef and ValidateEnchantForSlot(invSlot, rawEnch) or nil
+        if validID then
+            newEnchants[invSlot] = validID
+            enchantCount = enchantCount + 1
+        else
+            skippedCount = skippedCount + 1
+        end
+    end
+
+    for _, rawRec in ipairs(parsed.recipes or {}) do
+        local rID = tonumber(rawRec)
+        local valid = false
+        if rID and rID > 0 and math.floor(rID) == rID then
+            rID = math.floor(rID)
+            if self.recipeByID and self.recipeByID[rID] then
+                valid = true
+            elseif type(GetItemInfoInstant) == "function" then
+                local okI, _, _, _, _, _, classID = pcall(GetItemInfoInstant, rID)
+                if okI and ns.PlainNumber(classID) == 9 then
+                    valid = true
+                end
+            end
+        end
+        if valid then
+            if not newRecipes[rID] then
+                newRecipes[rID] = true
+                recipeCount = recipeCount + 1
+            end
+        else
+            skippedCount = skippedCount + 1
+        end
+    end
+
+    local finalName = MakeUniqueBiSProfileName(profiles, parsed.name)
+    local id = NextProfileID(profiles, finalName)
+    local newProf = EnsureProfileStructure({
+        id = id,
+        name = finalName,
+        slots = newSlots,
+        enchants = newEnchants,
+        recipes = newRecipes,
+        targetLevel = parsed.targetLevel,
+        createdAt = time and time() or 0,
+    }, id)
+    profiles[id] = newProf
+    ns.char.activeBisProfile = id
+    self:RebuildTooltipIndex()
+    if self.RequestActiveProfileHydration then
+        self:RequestActiveProfileHydration()
+    end
+    ns:Fire("BIS_PROFILE_CHANGED")
+
+    if ns.Print then
+        ns.Print((L["Imported BiS profile \"%s\" (%d items, %d enchants)."]):format(finalName, itemCount, enchantCount))
+        if skippedCount > 0 then
+            ns.Print((L["Skipped %d unknown or invalid ID(s) during BiS import."]):format(skippedCount))
+        end
+    end
+
+    return true, newProf, {
+        itemCount = itemCount,
+        enchantCount = enchantCount,
+        recipeCount = recipeCount,
+        skippedCount = skippedCount,
     }
 end
 

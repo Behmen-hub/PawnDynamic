@@ -814,6 +814,7 @@ function PrioGen:BuildProfilePayload(classToken, role, prioList, name)
         isTank = isTank,
         isSpell = isSpell,
         isDualWield = isDualWield,
+        disableDualWield = isTank,
         weights = weights,
         caps = self:BuildCapsForRole(role),
         unusableTypes = (ns.Scales and ns.Scales.GetDefaultUnusableTypes and ns.Scales.GetDefaultUnusableTypes(classToken)) or {},

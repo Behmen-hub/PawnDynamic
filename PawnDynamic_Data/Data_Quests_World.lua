@@ -3723,7 +3723,7 @@ PD.Data.QuestsWorld = {
     [14864] = { slot = "INVTYPE_WAIST", iLvl = 59, q = 2, lvl = 54, src = "CORE", cat = "WORLD" },
     [14865] = { slot = "INVTYPE_FEET", iLvl = 60, q = 2, lvl = 55, src = "CORE", cat = "WORLD" },
     [14866] = { slot = "INVTYPE_HEAD", iLvl = 62, q = 2, lvl = 57, src = "CORE", cat = "WORLD" },
-    [14867] = { slot = "INVTYPE_LEGS", src = "CORE", cat = "WORLD" },
+    [14867] = { slot = "INVTYPE_LEGS", iLvl = 62, q = 2, lvl = 57, src = "CORE", cat = "WORLD" },
     [14868] = { slot = "INVTYPE_SHOULDER", iLvl = 61, q = 2, lvl = 56, src = "CORE", cat = "WORLD" },
     [14869] = { slot = "INVTYPE_WRIST", iLvl = 58, q = 2, lvl = 53, src = "CORE", cat = "WORLD" },
     [14895] = { slot = "INVTYPE_CHEST", iLvl = 41, q = 2, lvl = 40, src = "CORE", cat = "WORLD" },

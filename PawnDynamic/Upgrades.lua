@@ -53,6 +53,9 @@ local function PlayerLevel()
 end
 
 local function CanDualWield(scale)
+    if scale and scale.disableDualWield then
+        return false
+    end
     local cls = (scale and scale.class) or ns.class
     if scale and scale.unusableTypes and scale.unusableTypes.IsOffHand then
         return false
@@ -122,7 +125,7 @@ local function MainHandAllowed(info)
 end
 
 function Upgrades:IsUsable(info, scale)
-    if not info or info.unusable then
+    if not info or info.unusable or info.isProfessionTool then
         return false
     end
     local loc = info.equipLoc
@@ -260,11 +263,16 @@ local function ReadBagPartners(scale, replacedPair)
     return partners
 end
 
-local function BestPartner(hand, excludeItemString, scale, replacedPair)
+local function BestPartner(hand, candidateInfo, scale, replacedPair)
+    local excludeItemString = type(candidateInfo) == "table" and candidateInfo.itemString or candidateInfo
+    local candID = type(candidateInfo) == "table" and candidateInfo.id or nil
+    local candUnique = type(candidateInfo) == "table" and candidateInfo.isUnique or false
     local best
     local list = ReadBagPartners(scale, replacedPair)[hand]
     for _, entry in ipairs(list) do
-        if (entry.info.itemString ~= excludeItemString or (entry.count or 1) >= 2)
+        local uniqueConflict = candID and entry.info.id == candID and (candUnique or entry.info.isUnique)
+        if not uniqueConflict
+            and (entry.info.itemString ~= excludeItemString or (entry.count or 1) >= 2)
             and entry.score > 0 and (not best or entry.score > best.score) then
             best = entry
         end
@@ -323,19 +331,208 @@ local function StrictlyDominates(newInfo, oldInfo, scale)
     return better
 end
 
+local function SameItemID(a, b)
+    return a and b and a.id and b.id and a.id == b.id
+end
+
+local ALL_RES_SCHOOLS = { "FIRE_RES", "FROST_RES", "NATURE_RES", "SHADOW_RES", "ARCANE_RES" }
+
+local function GetSetGroupKey(info)
+    if not info then
+        return nil
+    end
+    if info.setID and info.setID > 0 then
+        return "id:" .. tostring(info.setID)
+    end
+    if info.setName and info.setName ~= "" then
+        return "name:" .. info.setName
+    end
+    return nil
+end
+
+local function ExpandSetBonusStats(dest, src)
+    if type(src) ~= "table" then
+        return false
+    end
+    local added = false
+    for k, v in pairs(src) do
+        if type(v) == "number" and v ~= 0 then
+            if k == "ALL_RES" then
+                for i = 1, #ALL_RES_SCHOOLS do
+                    local sk = ALL_RES_SCHOOLS[i]
+                    dest[sk] = (dest[sk] or 0) + v
+                end
+            else
+                dest[k] = (dest[k] or 0) + v
+            end
+            added = true
+        end
+    end
+    return added
+end
+
+local eqSetCache, eqSetGen = {}, 0
+
+local function GetEquippedSetState(scale)
+    if eqSetGen ~= ns.generation then
+        eqSetCache, eqSetGen = {}, ns.generation
+    end
+    local cacheKey = scale and scale.id or "_default"
+    local cached = eqSetCache[cacheKey]
+    if cached then
+        return cached
+    end
+    local state = { counts = {}, bonuses = {}, names = {} }
+    for slotID = 1, 18 do
+        local worn, loading = EquippedInfo(slotID, scale)
+        if not loading and worn then
+            local skey = GetSetGroupKey(worn)
+            if skey then
+                state.counts[skey] = (state.counts[skey] or 0) + 1
+                if worn.setBonuses and next(worn.setBonuses) and not state.bonuses[skey] then
+                    state.bonuses[skey] = worn.setBonuses
+                end
+                if worn.setName and worn.setName ~= "" and not state.names[skey] then
+                    state.names[skey] = worn.setName
+                end
+            end
+        end
+    end
+    eqSetCache[cacheKey] = state
+    return state
+end
+
+local function ComputeSetBonusDelta(addedItems, removedItems, scale)
+    local hasAny = false
+    if addedItems then
+        for i = 1, #addedItems do
+            if GetSetGroupKey(addedItems[i]) then
+                hasAny = true
+                break
+            end
+        end
+    end
+    if not hasAny and removedItems then
+        for i = 1, #removedItems do
+            if GetSetGroupKey(removedItems[i]) then
+                hasAny = true
+                break
+            end
+        end
+    end
+    if not hasAny then
+        return nil
+    end
+
+    local eqState = GetEquippedSetState(scale)
+    local deltaCounts = {}
+    local bonusesByKey = {}
+
+    if removedItems then
+        for i = 1, #removedItems do
+            local it = removedItems[i]
+            local skey = GetSetGroupKey(it)
+            if skey then
+                deltaCounts[skey] = (deltaCounts[skey] or 0) - 1
+                if it.setBonuses and next(it.setBonuses) then
+                    bonusesByKey[skey] = bonusesByKey[skey] or it.setBonuses
+                end
+            end
+        end
+    end
+    if addedItems then
+        for i = 1, #addedItems do
+            local it = addedItems[i]
+            local skey = GetSetGroupKey(it)
+            if skey then
+                deltaCounts[skey] = (deltaCounts[skey] or 0) + 1
+                if it.setBonuses and next(it.setBonuses) then
+                    bonusesByKey[skey] = bonusesByKey[skey] or it.setBonuses
+                end
+            end
+        end
+    end
+
+    local gainedStats = nil
+    local lostStats = nil
+    local gainedTags = {}
+    local lostTags = {}
+
+    for skey, dCnt in pairs(deltaCounts) do
+        if dCnt ~= 0 then
+            local bonuses = bonusesByKey[skey] or eqState.bonuses[skey]
+            if type(bonuses) == "table" then
+                local oldCnt = eqState.counts[skey] or 0
+                local newCnt = math.max(0, oldCnt + dCnt)
+                local thresholds = {}
+                for th in pairs(bonuses) do
+                    if type(th) == "number" then
+                        thresholds[#thresholds + 1] = th
+                    end
+                end
+                table.sort(thresholds)
+                for i = 1, #thresholds do
+                    local th = thresholds[i]
+                    local b = bonuses[th]
+                    if type(b) == "table" then
+                        if oldCnt < th and newCnt >= th then
+                            gainedTags[#gainedTags + 1] = th
+                            if b.stats then
+                                gainedStats = gainedStats or {}
+                                ExpandSetBonusStats(gainedStats, b.stats)
+                            end
+                        elseif oldCnt >= th and newCnt < th then
+                            lostTags[#lostTags + 1] = th
+                            if b.stats then
+                                lostStats = lostStats or {}
+                                ExpandSetBonusStats(lostStats, b.stats)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if #gainedTags == 0 and #lostTags == 0 then
+        return nil
+    end
+
+    if gainedStats and not next(gainedStats) then gainedStats = nil end
+    if lostStats and not next(lostStats) then lostStats = nil end
+
+    local parts = {}
+    for i = 1, #gainedTags do
+        parts[#parts + 1] = "|cff66e0ff[" .. (L["+%dpc Set"]):format(gainedTags[i]) .. "]|r"
+    end
+    for i = 1, #lostTags do
+        parts[#parts + 1] = "|cffff8866[" .. (L["-%dpc Set"]):format(lostTags[i]) .. "]|r"
+    end
+
+    return {
+        hasChange = true,
+        gainedStats = gainedStats,
+        lostStats = lostStats,
+        setNote = (#parts > 0) and table.concat(parts, " ") or nil,
+    }
+end
+
 local function MakeWeaponNote(chosenSlot, replacedName, movedToOffName)
     local handLabel = (chosenSlot == MAIN_SLOT) and L["Main hand"] or L["Off hand"]
     if movedToOffName and movedToOffName ~= "" then
-        local moveNote = (L["%s to off hand"] or "%s → Off hand"):format(movedToOffName)
+        local replaceNote = ("(" .. L["replaces %s"] .. ")"):format(movedToOffName)
+        local swapNote
         if replacedName and replacedName ~= "" then
-            return ("(%s, %s - " .. L["replaces: %s"] .. ")"):format(handLabel, moveNote, replacedName)
+            swapNote = ("(" .. L["%s -> replaces %s"] .. ")"):format(movedToOffName, replacedName)
+        else
+            swapNote = ("(" .. L["%s to off hand"] .. ")"):format(movedToOffName)
         end
-        return ("(%s, %s)"):format(handLabel, moveNote)
+        return replaceNote, swapNote
     end
     if replacedName and replacedName ~= "" then
-        return ("(%s - " .. L["replaces: %s"] .. ")"):format(handLabel, replacedName)
+        return ("(%s - " .. L["replaces: %s"] .. ")"):format(handLabel, replacedName), nil
     end
-    return ("(%s)"):format(handLabel)
+    return ("(%s)"):format(handLabel), nil
 end
 
 local function IsUnscoreableZero(worn, wornVal)
@@ -344,10 +541,12 @@ local function IsUnscoreableZero(worn, wornVal)
         and true or false
 end
 
-local function EvaluateItem(link, scale, slotHint)
-    local info = ns.Parser:Get(link)
+local function EvaluateParsedInfo(info, scale, slotHint)
     if not info then
         return info
+    end
+    if info.isProfessionTool then
+        return false
     end
 
     local loc = info.equipLoc
@@ -364,15 +563,31 @@ local function EvaluateItem(link, scale, slotHint)
     local chosenSlot = nil
     local partner = nil
     local replaceNote = nil
+    local swapNote = nil
+    local setNote = nil
     local empty = false
     local blind = false
     local dominant = false
     local replacedItems = {}
 
     if slots then
+        local compareSlots = slots
+        if #slots > 1 and info.isUnique and info.id then
+            for _, slotID in ipairs(slots) do
+                local worn, loading = EquippedInfo(slotID, scale)
+                if loading then
+                    return nil
+                end
+                if SameItemID(info, worn) then
+                    compareSlots = { slotID }
+                    break
+                end
+            end
+        end
+
         local weakestWorn, weakestVal
         local weakestBlindWorn, weakestBlindVal, weakestBlindSlot
-        for _, slotID in ipairs(slots) do
+        for _, slotID in ipairs(compareSlots) do
             local worn, loading = EquippedInfo(slotID, scale)
             if loading then
                 return nil
@@ -419,6 +634,27 @@ local function EvaluateItem(link, scale, slotHint)
         end
         dominant = StrictlyDominates(info, weakestWorn, scale)
 
+        local setDelta = ComputeSetBonusDelta({ info }, replacedItems, scale)
+        if setDelta and setDelta.hasChange then
+            setNote = setDelta.setNote
+            if weakestWorn and setDelta.lostStats then
+                baselineScore = ns.Scales:ScoreItem(weakestWorn, scale, {
+                    replacedItems = replacedItems,
+                    extraStats = setDelta.lostStats,
+                    extraReplacedStats = setDelta.lostStats,
+                })
+                dominant = false
+            end
+            if setDelta.gainedStats or setDelta.lostStats then
+                local candAdj = ns.Scales:ScoreItem(info, scale, {
+                    replacedItems = replacedItems,
+                    extraStats = setDelta.gainedStats,
+                    extraReplacedStats = setDelta.lostStats,
+                })
+                candidateScore = candAdj
+            end
+        end
+
     elseif loc == "INVTYPE_2HWEAPON" or MAIN_HAND_LOCS[loc] or OFF_HAND_LOCS[loc] then
         local main, mainLoading = EquippedInfo(MAIN_SLOT, scale)
         local off, offLoading = EquippedInfo(OFF_SLOT, scale)
@@ -438,10 +674,53 @@ local function EvaluateItem(link, scale, slotHint)
         local pairMainScore = main and ns.Scales:ScoreItem(main, scale, { hand = "main", replacedItems = pairReplaced }) or 0
         local pairOffScore = off and ns.Scales:ScoreItem(off, scale, { hand = "off", replacedItems = pairReplaced }) or 0
 
+        local function ApplyWeaponSetDelta(addedArr, removedArr, baseVal, candVal, basePrimary, basePrimaryHand, baseSecondary, baseSecondaryHand, candPrimary, candPrimaryHand, candSecondary, candSecondaryHand, replArr)
+            local sd = ComputeSetBonusDelta(addedArr, removedArr, scale)
+            if not sd or not sd.hasChange then
+                return baseVal, candVal, nil, false
+            end
+            local adjBase = baseVal
+            local adjCand = candVal
+            if sd.lostStats then
+                if basePrimary then
+                    adjBase = ns.Scales:ScoreItem(basePrimary, scale, {
+                        hand = basePrimaryHand,
+                        replacedItems = replArr,
+                        extraStats = sd.lostStats,
+                        extraReplacedStats = sd.lostStats,
+                    }) + (baseSecondary and ns.Scales:ScoreItem(baseSecondary, scale, {
+                        hand = baseSecondaryHand,
+                        replacedItems = replArr,
+                        extraReplacedStats = sd.lostStats,
+                    }) or 0)
+                end
+            end
+            if sd.gainedStats or sd.lostStats then
+                if candPrimary then
+                    adjCand = ns.Scales:ScoreItem(candPrimary, scale, {
+                        hand = candPrimaryHand,
+                        replacedItems = replArr,
+                        extraStats = sd.gainedStats,
+                        extraReplacedStats = sd.lostStats,
+                    }) + (candSecondary and ns.Scales:ScoreItem(candSecondary, scale, {
+                        hand = candSecondaryHand,
+                        replacedItems = replArr,
+                        extraReplacedStats = sd.lostStats,
+                    }) or 0)
+                end
+            end
+            return adjBase, adjCand, sd.setNote, (sd.lostStats ~= nil)
+        end
+
         local twoHanded = main and main.equipLoc == "INVTYPE_2HWEAPON"
         local canOffHandWeapon = CanDualWield(scale)
+        local sameAsMain = (info.isUnique and SameItemID(info, main)) and true or false
+        local sameAsOff = (info.isUnique and SameItemID(info, off)) and true or false
 
         if slotHint == OFF_SLOT and loc ~= "INVTYPE_2HWEAPON" then
+            if sameAsMain then
+                usable = false
+            end
             local evalRes
             score, evalRes = ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = offOnlyReplaced })
             rawScore = evalRes and evalRes.rawScore or score
@@ -455,6 +734,15 @@ local function EvaluateItem(link, scale, slotHint)
             empty = not off
             dominant = StrictlyDominates(info, off, scale)
             replaceNote = MakeWeaponNote(OFF_SLOT, off and off.name or nil)
+            local brokeSet
+            baselineScore, candidateScore, setNote, brokeSet = ApplyWeaponSetDelta(
+                { info }, offOnlyReplaced,
+                baselineScore, candidateScore,
+                off, "off", nil, nil,
+                info, "off", nil, nil,
+                offOnlyReplaced
+            )
+            if brokeSet then dominant = false end
 
         elseif loc == "INVTYPE_2HWEAPON" then
             local evalRes
@@ -475,10 +763,23 @@ local function EvaluateItem(link, scale, slotHint)
             elseif main and pairMainScore <= 0 and main.name then
                 replaceNote = ("(" .. L["replaces: %s"] .. ")"):format(main.name)
             end
+            local brokeSet
+            baselineScore, candidateScore, setNote, brokeSet = ApplyWeaponSetDelta(
+                { info }, pairReplaced,
+                baselineScore, candidateScore,
+                main or off, main and "main" or "off", (main and off) and off or nil, "off",
+                info, "main", nil, nil,
+                pairReplaced
+            )
+            if brokeSet then dominant = false end
 
         elseif MAIN_HAND_LOCS[loc] then
-            local canMH = MainHandAllowed(info)
-            local canOH = (loc == "INVTYPE_WEAPON") and canOffHandWeapon
+            local canMH = MainHandAllowed(info) and not sameAsOff
+            local canOH = (loc == "INVTYPE_WEAPON") and canOffHandWeapon and not sameAsMain
+            if sameAsOff and not canOH and loc == "INVTYPE_WEAPON" then
+                canOH = true
+                canMH = false
+            end
 
             if twoHanded then
                 local bestOpt
@@ -490,29 +791,49 @@ local function EvaluateItem(link, scale, slotHint)
 
                 if canMH then
                     local sMH, evMH = ns.Scales:ScoreItem(info, scale, { hand = "main", replacedItems = pairReplaced })
-                    local pOff = BestPartner("off", info.itemString, scale, pairReplaced)
+                    local pOff = BestPartner("off", info, scale, pairReplaced)
                     local curMH = info.isEnchanted and ns.Scales:ScoreItem(info, scale, { hand = "main", replacedItems = pairReplaced, useCurrent = true }) or nil
+                    local added = pOff and { info, pOff.info } or { info }
+                    local bAdj, cAdj, sNote = ApplyWeaponSetDelta(
+                        added, pairReplaced,
+                        pairMainScore, sMH + (pOff and pOff.score or 0),
+                        main, "main", nil, nil,
+                        info, "main", pOff and pOff.info or nil, "off",
+                        pairReplaced
+                    )
                     ConsiderTwoHandOpt({
                         score = sMH,
                         evalRes = evMH,
                         current = curMH,
-                        candidate = sMH + (pOff and pOff.score or 0),
+                        baseline = bAdj,
+                        candidate = cAdj,
                         slot = MAIN_SLOT,
                         partner = pOff,
+                        setNote = sNote,
                     })
                 end
 
                 if canOH then
                     local sOH, evOH = ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = pairReplaced })
-                    local pMain = BestPartner("main", info.itemString, scale, pairReplaced)
+                    local pMain = BestPartner("main", info, scale, pairReplaced)
                     local curOH = info.isEnchanted and ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = pairReplaced, useCurrent = true }) or nil
+                    local added = pMain and { pMain.info, info } or { info }
+                    local bAdj, cAdj, sNote = ApplyWeaponSetDelta(
+                        added, pairReplaced,
+                        pairMainScore, (pMain and pMain.score or 0) + sOH,
+                        main, "main", nil, nil,
+                        info, "off", pMain and pMain.info or nil, "main",
+                        pairReplaced
+                    )
                     ConsiderTwoHandOpt({
                         score = sOH,
                         evalRes = evOH,
                         current = curOH,
-                        candidate = (pMain and pMain.score or 0) + sOH,
+                        baseline = bAdj,
+                        candidate = cAdj,
                         slot = OFF_SLOT,
                         partner = pMain,
+                        setNote = sNote,
                     })
                 end
 
@@ -521,10 +842,11 @@ local function EvaluateItem(link, scale, slotHint)
                     rawScore = bestOpt.evalRes and bestOpt.evalRes.rawScore or score
                     anyCapped = bestOpt.evalRes and bestOpt.evalRes.anyCapped or false
                     currentScore = bestOpt.current
-                    baselineScore = pairMainScore
+                    baselineScore = bestOpt.baseline
                     candidateScore = bestOpt.candidate
                     chosenSlot = bestOpt.slot
                     partner = bestOpt.partner
+                    setNote = bestOpt.setNote
                     empty = false
                     replaceNote = MakeWeaponNote(chosenSlot, main and main.name or nil)
                 else
@@ -543,38 +865,55 @@ local function EvaluateItem(link, scale, slotHint)
                 if canMH then
                     local sMH, evMH = ns.Scales:ScoreItem(info, scale, { hand = "main", replacedItems = mainOnlyReplaced })
                     local curMH = info.isEnchanted and ns.Scales:ScoreItem(info, scale, { hand = "main", replacedItems = mainOnlyReplaced, useCurrent = true }) or nil
+                    local bAdj, cAdj, sNote, brokeSet = ApplyWeaponSetDelta(
+                        { info }, mainOnlyReplaced,
+                        mainOnlyScore, sMH,
+                        main, "main", nil, nil,
+                        info, "main", nil, nil,
+                        mainOnlyReplaced
+                    )
                     ConsiderDualOpt({
                         score = sMH,
                         evalRes = evMH,
                         current = curMH,
-                        baseline = mainOnlyScore,
-                        candidate = sMH,
-                        netGain = sMH - mainOnlyScore,
+                        baseline = bAdj,
+                        candidate = cAdj,
+                        netGain = cAdj - bAdj,
                         slot = MAIN_SLOT,
                         empty = not main,
                         replacedName = main and main.name or nil,
-                        dominant = StrictlyDominates(info, main, scale),
+                        dominant = (not brokeSet) and StrictlyDominates(info, main, scale) or false,
+                        setNote = sNote,
                     })
 
-                    if main and canOffHandWeapon and main.equipLoc == "INVTYPE_WEAPON" and sMH > mainOnlyScore + 0.01 then
+                    if main and canOffHandWeapon and not sameAsMain and not sameAsOff and main.equipLoc == "INVTYPE_WEAPON" and sMH > mainOnlyScore + 0.01 then
                         local swappedMainInOff = ns.Scales:ScoreItem(main, scale, { hand = "off", replacedItems = pairReplaced })
                         if swappedMainInOff > offOnlyScore + 0.01 then
                             local sMHPair, evMHPair = ns.Scales:ScoreItem(info, scale, { hand = "main", replacedItems = pairReplaced })
                             local curMHPair = info.isEnchanted and ns.Scales:ScoreItem(info, scale, { hand = "main", replacedItems = pairReplaced, useCurrent = true }) or nil
                             local pairBase = pairMainScore + pairOffScore
                             local pairCand = sMHPair + swappedMainInOff
+                            -- MH stays equipped in OH, so net set change is +info - off
+                            local bSw, cSw, sNoteSw = ApplyWeaponSetDelta(
+                                { info }, offOnlyReplaced,
+                                pairBase, pairCand,
+                                main, "main", off, "off",
+                                info, "main", main, "off",
+                                pairReplaced
+                            )
                             ConsiderDualOpt({
                                 score = sMHPair,
                                 evalRes = evMHPair,
                                 current = curMHPair,
-                                baseline = pairBase,
-                                candidate = pairCand,
-                                netGain = pairCand - pairBase,
+                                baseline = bSw,
+                                candidate = cSw,
+                                netGain = cSw - bSw,
                                 slot = MAIN_SLOT,
                                 empty = not off,
                                 replacedName = off and off.name or nil,
                                 movedToOffName = main.name,
                                 dominant = false,
+                                setNote = sNoteSw,
                             })
                         end
                     end
@@ -583,17 +922,25 @@ local function EvaluateItem(link, scale, slotHint)
                 if canOH then
                     local sOH, evOH = ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = offOnlyReplaced })
                     local curOH = info.isEnchanted and ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = offOnlyReplaced, useCurrent = true }) or nil
+                    local bAdj, cAdj, sNote, brokeSet = ApplyWeaponSetDelta(
+                        { info }, offOnlyReplaced,
+                        offOnlyScore, sOH,
+                        off, "off", nil, nil,
+                        info, "off", nil, nil,
+                        offOnlyReplaced
+                    )
                     ConsiderDualOpt({
                         score = sOH,
                         evalRes = evOH,
                         current = curOH,
-                        baseline = offOnlyScore,
-                        candidate = sOH,
-                        netGain = sOH - offOnlyScore,
+                        baseline = bAdj,
+                        candidate = cAdj,
+                        netGain = cAdj - bAdj,
                         slot = OFF_SLOT,
                         empty = not off,
                         replacedName = off and off.name or nil,
-                        dominant = StrictlyDominates(info, off, scale),
+                        dominant = (not brokeSet) and StrictlyDominates(info, off, scale) or false,
+                        setNote = sNote,
                     })
                 end
 
@@ -607,7 +954,8 @@ local function EvaluateItem(link, scale, slotHint)
                     chosenSlot = bestOpt.slot
                     empty = bestOpt.empty
                     dominant = bestOpt.dominant
-                    replaceNote = MakeWeaponNote(chosenSlot, bestOpt.replacedName, bestOpt.movedToOffName)
+                    setNote = bestOpt.setNote
+                    replaceNote, swapNote = MakeWeaponNote(chosenSlot, bestOpt.replacedName, bestOpt.movedToOffName)
                 else
                     local evFB
                     score, evFB = ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = offOnlyReplaced })
@@ -618,7 +966,7 @@ local function EvaluateItem(link, scale, slotHint)
                 end
             end
         else
-            if loc == "INVTYPE_WEAPONOFFHAND" and not canOffHandWeapon then
+            if (loc == "INVTYPE_WEAPONOFFHAND" and not canOffHandWeapon) or sameAsMain then
                 usable = false
             end
             chosenSlot = OFF_SLOT
@@ -630,9 +978,15 @@ local function EvaluateItem(link, scale, slotHint)
                 if info.isEnchanted then
                     currentScore = ns.Scales:ScoreItem(info, scale, { hand = "off", replacedItems = pairReplaced, useCurrent = true })
                 end
-                partner = BestPartner("main", info.itemString, scale, pairReplaced)
-                baselineScore = pairMainScore
-                candidateScore = (partner and partner.score or 0) + score
+                partner = BestPartner("main", info, scale, pairReplaced)
+                local added = partner and { partner.info, info } or { info }
+                baselineScore, candidateScore, setNote = ApplyWeaponSetDelta(
+                    added, pairReplaced,
+                    pairMainScore, (partner and partner.score or 0) + score,
+                    main, "main", nil, nil,
+                    info, "off", partner and partner.info or nil, "main",
+                    pairReplaced
+                )
                 empty = false
                 replaceNote = MakeWeaponNote(OFF_SLOT, main and main.name or nil)
             else
@@ -648,6 +1002,15 @@ local function EvaluateItem(link, scale, slotHint)
                 empty = not off
                 dominant = StrictlyDominates(info, off, scale)
                 replaceNote = MakeWeaponNote(OFF_SLOT, off and off.name or nil)
+                local brokeSet
+                baselineScore, candidateScore, setNote, brokeSet = ApplyWeaponSetDelta(
+                    { info }, offOnlyReplaced,
+                    baselineScore, candidateScore,
+                    off, "off", nil, nil,
+                    info, "off", nil, nil,
+                    offOnlyReplaced
+                )
+                if brokeSet then dominant = false end
             end
         end
     else
@@ -668,6 +1031,8 @@ local function EvaluateItem(link, scale, slotHint)
         empty = empty,
         blind = blind,
         replaceNote = replaceNote,
+        swapNote = swapNote,
+        setNote = setNote,
     }
 
     if usable and not blind and (candidateScore > baselineScore + 0.01 or (dominant and candidateScore > baselineScore)) then
@@ -685,6 +1050,25 @@ local function EvaluateItem(link, scale, slotHint)
     end
 
     return verdict
+end
+
+local function EvaluateItem(link, scale, slotHint)
+    local info = ns.Parser:Get(link)
+    if not info then
+        return info
+    end
+    return EvaluateParsedInfo(info, scale, slotHint)
+end
+
+function Upgrades:CheckInfo(virtualInfo, scale, slotHint)
+    if type(virtualInfo) ~= "table" then
+        return false
+    end
+    scale = scale or ns.Scales:GetSelected()
+    if not scale then
+        return false
+    end
+    return EvaluateParsedInfo(virtualInfo, scale, slotHint)
 end
 
 ------------------------------------------------------------------------
@@ -754,6 +1138,9 @@ function Upgrades.FormatGain(verdict, skipPartner)
         end
         if verdict.replaceNote and verdict.replaceNote ~= "" then
             text = text .. " " .. verdict.replaceNote
+        end
+        if verdict.swapNote and verdict.swapNote ~= "" then
+            text = text .. " " .. verdict.swapNote
         end
     end
     return text

@@ -122,6 +122,26 @@ L["Main hand"] = "Правая рука"
 L["Off hand"] = "Левая рука"
 L["replaces: %s"] = "заменяет: %s"
 L["%s to off hand"] = "%s → Левая рука"
+L["replaces %s"] = "заменяет %s"
+L["%s -> replaces %s"] = "%s → заменяет %s"
+L["+%dpc Set"] = "+%d компл."
+L["-%dpc Set"] = "-%d компл."
+L["Crafted item:"] = "Создаваемый предмет:"
+L["Export BiS Profile"] = "Экспорт BiS-профиля"
+L["Import BiS Profile"] = "Импорт BiS-профиля"
+L["Press Ctrl+C to copy this BiS profile string:"] = "Нажмите Ctrl+C, чтобы скопировать строку BiS-профиля:"
+L["Paste a PawnDynamicBiS string below:"] = "Вставьте строку PawnDynamicBiS ниже:"
+L["Class mismatch"] = "Несовпадение класса"
+L["This BiS profile is for %s, but your character is %s. Import anyway?"] = "Этот BiS-профиль для %s, а ваш персонаж — %s. Всё равно импортировать?"
+L["Imported BiS profile \"%s\" (%d items, %d enchants)."] = "BiS-профиль \"%s\" импортирован (%d предм., %d чар)."
+L["Skipped %d unknown or invalid ID(s) during BiS import."] = "Пропущено неизвестных/неверных ID при импорте BiS: %d."
+L["Sort: A-Z"] = "Сорт.: A-Z"
+L["Sort: Open"] = "Сорт.: Откр."
+L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."] = "Сортировка групп: по алфавиту (A-Z) или сначала с большим числом открытых предметов (завершённые внизу)."
+L["Alert on open BiS drops & loot rolls"] = "Оповещать о нужных BiS-дропах и розыгрышах"
+L["Play sound on open BiS drop alert"] = "Звуковой сигнал при BiS-дропе"
+L["BiS Drop!"] = "BiS-дроп!"
+L["Bonus weapon damage"] = "Доп. урон оружия"
 
 L["Live Character Stats & Cap Status"] = "Текущие характеристики и капы"
 L["Profile Cap Configuration"] = "Настройка капов профиля"
@@ -219,6 +239,7 @@ L["Yellow values are customized."] = "Желтые значения измене
 L["Normalize values (like Wowhead)"] = "Нормализовать веса (как Wowhead)"
 L["Hide 1H upgrades"] = "Скрыть 1Р улучшения"
 L["Hide 2H upgrades"] = "Скрыть 2Р улучшения"
+L["Disable Dual-Wield"] = "Отключить бой двумя оружиями"
 L["Unusable armor & weapon types"] = "Недоступные типы брони и оружия"
 L["Unusable"] = "Недоступно"
 L["Select a stat or edit values directly. Press Tab for next row."] = "Редактируйте веса напрямую. Tab — переход к следующему полю."
@@ -605,6 +626,8 @@ locale.grammar = function(P)
         { "скорость атаки" .. GAP .. NUM .. "%%", "HASTE" },
         { "скорость боя" .. GAP .. NUM .. "%%", "HASTE" },
         { "рейтинг скорости" .. GAP .. NUM, P.Rating("HASTE") },
+        { "урон от оружия" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
+        { "урон в ближнем бою" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
     }
     local names = {
         ["к силе"] = "STRENGTH", ["силе"] = "STRENGTH", ["сила"] = "STRENGTH",
@@ -619,6 +642,8 @@ locale.grammar = function(P)
         ["рейтингу критического удара"] = P.Rating("CRIT"), ["рейтингу скорости"] = P.Rating("HASTE"),
         ["мастерству"] = "EXPERTISE", ["силе заклинаний"] = P.AddSpellPower,
         ["ко всем видам сопротивления"] = P.AddAllResistances,
+        ["урон от оружия"] = "BONUS_WEAPON_DMG",
+        ["урон в ближнем бою"] = "BONUS_WEAPON_DMG",
     }
     local skip = { "использование:", "вероятность при попадании:", "комплект:", "требуется", "классы:", "расы:", "прочность", "уровень предмета", "цена продажи", "уникальный", "становится", "\"" }
     local words = {

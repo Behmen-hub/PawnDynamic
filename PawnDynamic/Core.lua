@@ -5,7 +5,7 @@ local ADDON_NAME, ns = ...
 _G.PawnDynamic = ns
 
 ns.name = ADDON_NAME
-ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "2.0.2"
+ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "2.1.0"
 
 ------------------------------------------------------------------------
 -- Generation & State Flags
@@ -287,7 +287,10 @@ ns.defaultOptions = {
     showQuestArrows = true,
     showLootAdvisor = true,
     announceUpgrades = false,
+    bisDropAlert = true,
+    bisDropSound = true,
     healingToDamageFallback = true,
+    checklistSortMode = "ALPHA", -- "ALPHA" | "OPEN"
     buttonPosition = "RIGHT", -- "RIGHT", "LEFT", "HIDDEN"
     debug = false,
 }

@@ -99,6 +99,26 @@ L["Main hand"] = "主手"
 L["Off hand"] = "副手"
 L["replaces: %s"] = "取代: %s"
 L["%s to off hand"] = "%s → 副手"
+L["replaces %s"] = "替換 %s"
+L["%s -> replaces %s"] = "%s → 替換 %s"
+L["+%dpc Set"] = "+%d件套裝"
+L["-%dpc Set"] = "-%d件套裝"
+L["Crafted item:"] = "製作物品："
+L["Export BiS Profile"] = "匯出 BiS 設定"
+L["Import BiS Profile"] = "匯入 BiS 設定"
+L["Press Ctrl+C to copy this BiS profile string:"] = "按 Ctrl+C 複製此 BiS 設定字串："
+L["Paste a PawnDynamicBiS string below:"] = "在下方貼上 PawnDynamicBiS 字串："
+L["Class mismatch"] = "職業不符"
+L["This BiS profile is for %s, but your character is %s. Import anyway?"] = "此 BiS 設定適用於 %s，但目前角色是 %s。仍要匯入嗎？"
+L["Imported BiS profile \"%s\" (%d items, %d enchants)."] = "已匯入 BiS 設定「%s」（%d 件裝備，%d 個附魔）。"
+L["Skipped %d unknown or invalid ID(s) during BiS import."] = "匯入 BiS 時已略過 %d 個未知或無效的 ID。"
+L["Sort: A-Z"] = "排序：A-Z"
+L["Sort: Open"] = "排序：未取得"
+L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."] = "切換分組排序：依字母順序 (A-Z) 或依未取得物品數量遞減（已完成分組置底）。"
+L["Alert on open BiS drops & loot rolls"] = "未取得 BiS 掉落與擲骰提示"
+L["Play sound on open BiS drop alert"] = "未取得 BiS 掉落時播放提示音"
+L["BiS Drop!"] = "BiS 掉落！"
+L["Bonus weapon damage"] = "額外武器傷害"
 
 L["Live Character Stats & Cap Status"] = "即時角色屬性與門檻進度"
 L["Profile Cap Configuration"] = "配置門檻設定"
@@ -218,6 +238,7 @@ L["Yellow values are customized."] = "黃色數值為你自訂的值。"
 L["Normalize values (like Wowhead)"] = "標準化權重 (類似 Wowhead)"
 L["Hide 1H upgrades"] = "隱藏單手武器升級"
 L["Hide 2H upgrades"] = "隱藏雙手武器升級"
+L["Disable Dual-Wield"] = "停用雙持"
 L["Unusable armor & weapon types"] = "無法使用的護甲與武器類型"
 L["Unusable"] = "無法使用"
 L["Select a stat or edit values directly. Press Tab for next row."] = "直接編輯屬性權重，按 Tab 跳至下一欄。"
@@ -600,6 +621,8 @@ locale.grammar = function(P)
         { "攻擊速度提高" .. NUM .. "%%", "HASTE" },
         { "加速等級提高" .. NUM, P.Rating("HASTE") },
         { "加速" .. GAP .. NUM .. "%%", "HASTE" },
+        { "武器傷害" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
+        { "近戰傷害" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
     }
     local names = {
         ["力量"] = "STRENGTH", ["敏捷"] = "AGILITY", ["耐力"] = "STAMINA",
@@ -608,6 +631,7 @@ locale.grammar = function(P)
         ["攻擊強度"] = "ATTACK_POWER", ["命中等級"] = P.Rating("HIT"),
         ["致命一擊等級"] = P.Rating("CRIT"), ["加速等級"] = P.Rating("HASTE"),
         ["精準"] = "EXPERTISE", ["法術能量"] = P.AddSpellPower, ["所有抗性"] = P.AddAllResistances,
+        ["武器傷害"] = "BONUS_WEAPON_DMG", ["近戰傷害"] = "BONUS_WEAPON_DMG",
     }
     local skip = { "使用：", "擊中時可能：", "套裝：", "需要", "職業：", "種族：", "耐久度", "物品等級", "售價", "唯一", "拾取後綁定", "裝備後綁定", "\"" }
     local words = {

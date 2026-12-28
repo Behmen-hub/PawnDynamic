@@ -556,6 +556,30 @@ function UI:ShowMultiLineDialog(titleText, promptText, initialText, readOnly, on
     end
 end
 
+function UI:ShowConfirm(titleText, promptText, confirmLabel, onConfirm)
+    local m = EnsureModalHost()
+    ClearModalExtras(m)
+    m.box:SetSize(460, 145)
+    m.title:SetText(titleText)
+    m.prompt:SetText(promptText)
+    m.singleInput:Hide()
+    m.multiScroll:Hide()
+    m.okBtn:Show()
+    m.okBtn.text:SetText(confirmLabel or L["OK"])
+    m.cancelBtn.text:SetText(L["Cancel"])
+    m._onConfirm = function()
+        if onConfirm then
+            local ok, err = onConfirm()
+            if ok == false then
+                m.errorText:SetText(err or "Action failed")
+                return true
+            end
+        end
+        return false
+    end
+    m:Show()
+end
+
 function UI:ShowColorDialog(scale)
     local m = EnsureModalHost()
     ClearModalExtras(m)
@@ -1976,6 +2000,16 @@ local function BuildWeightsTab(parent)
     end)
     hide2HChk:SetPoint("BOTTOMLEFT", 4, 6)
 
+    local disableDWChk = CreateCheckButton(tab, 220, L["Disable Dual-Wield"], function()
+        local s = ns.Scales:GetSelected()
+        if s then
+            ns.Scales:SetProperty(s.id, "disableDualWield", not s.disableDualWield)
+            ns:Changed(false)
+            UI:Refresh()
+        end
+    end)
+    disableDWChk:SetPoint("TOPLEFT", hide1HChk, "BOTTOMLEFT", 0, -4)
+
     function tab:Refresh()
         local s = ns.Scales:GetSelected()
         if not s then
@@ -2006,6 +2040,7 @@ local function BuildWeightsTab(parent)
         normChk:SetCheckedState((type(s.normalizeFactor) == "number" and s.normalizeFactor > 0) or (s.normalizeFactor == true))
         hide1HChk:SetCheckedState(s.hide1H)
         hide2HChk:SetCheckedState(s.hide2H)
+        disableDWChk:SetCheckedState(s.disableDualWield)
     end
 
     return tab
@@ -2903,6 +2938,8 @@ local function BuildOptionsTab(parent)
         { key = "showQuestArrows", label = L["Quest reward arrows & gold coin"] },
         { key = "showLootAdvisor", label = L["Loot roll advisor"] },
         { key = "announceUpgrades", label = L["Announce bag upgrades in chat"] },
+        { key = "bisDropAlert", label = L["Alert on open BiS drops & loot rolls"] },
+        { key = "bisDropSound", label = L["Play sound on open BiS drop alert"] },
         { key = "debug", label = L["Debug mode"] },
     }
     local y = -66
@@ -3618,6 +3655,48 @@ local function BuildBiSPlannerTab(parent)
         end, confirmWord)
     end)
     delBisBtn:SetPoint("LEFT", renBisBtn, "RIGHT", 4, 0)
+
+    local importBisBtn = CreateFlatButton(mainBox, 78, 22, L["Import"], function()
+        profMenu:Hide()
+        UI:ShowMultiLineDialog(L["Import BiS Profile"], L["Paste a PawnDynamicBiS string below:"], "", false, function(val)
+            local ok, res = ns.BiSPlanner:ImportProfile(val, false)
+            if not ok then
+                if type(res) == "string" and res:sub(1, 15) == "CLASS_MISMATCH:" then
+                    local importedCls = res:sub(16)
+                    local maleNames = _G.LOCALIZED_CLASS_NAMES_MALE or {}
+                    local locImp = maleNames[importedCls] or importedCls
+                    local locPlayer = maleNames[ns.class] or (ns.class or "")
+                    local msg = (L["This BiS profile is for %s, but your character is %s. Import anyway?"]):format(locImp, locPlayer)
+                    ns.After(0.01, function()
+                        UI:ShowConfirm(L["Class mismatch"], msg, L["Import"], function()
+                            local ok2, res2 = ns.BiSPlanner:ImportProfile(val, true)
+                            if not ok2 then
+                                return false, res2
+                            end
+                            tab:Refresh()
+                        end)
+                    end)
+                    return true
+                end
+                return false, res
+            end
+            tab:Refresh()
+        end)
+    end)
+    importBisBtn:SetPoint("LEFT", delBisBtn, "RIGHT", 8, 0)
+
+    local exportBisBtn = CreateFlatButton(mainBox, 78, 22, L["Export"], function()
+        profMenu:Hide()
+        local active = ns.BiSPlanner:GetActiveProfile()
+        if not active then return end
+        local str, err = ns.BiSPlanner:ExportProfile(active.id)
+        if not str then
+            if ns.Print then ns.Print(err or "Export failed") end
+            return
+        end
+        UI:ShowMultiLineDialog(L["Export BiS Profile"], L["Press Ctrl+C to copy this BiS profile string:"], str, true)
+    end)
+    exportBisBtn:SetPoint("LEFT", importBisBtn, "RIGHT", 4, 0)
 
     -- Header Row 2: Sub-view toggle + active Scale badge
     local subEquipBtn = CreateFlatButton(mainBox, 132, 22, L["Equipment"], function()

@@ -439,6 +439,7 @@ local function BuildStarterCatalog()
                 role = def.role,
                 leveling = def.leveling or false,
                 isDualWield = def.isDualWield or false,
+                disableDualWield = (def.disableDualWield ~= nil) and def.disableDualWield or (def.isTank and true or false),
                 isTank = def.isTank or false,
                 isSpell = def.isSpell or false,
                 colorHex = def.colorHex or "33ff99",
@@ -501,6 +502,10 @@ local function MaterializeStarter(starterObj)
     elseif nf == true then
         normFactor = 1
     end
+    local disableDW = starterObj.disableDualWield and true or false
+    if ov and ov.disableDualWield ~= nil then
+        disableDW = ov.disableDualWield and true or false
+    end
     return {
         id = starterObj.id,
         isStarter = true,
@@ -514,6 +519,7 @@ local function MaterializeStarter(starterObj)
         isTank = starterObj.isTank,
         isSpell = starterObj.isSpell,
         isDualWield = starterObj.isDualWield,
+        disableDualWield = disableDW,
         colorHex = (ov and ov.colorHex) or starterObj.colorHex,
         normalizeFactor = normFactor,
         hide1H = ov and ov.hide1H or false,
@@ -560,6 +566,7 @@ local function MaterializeCustom(customID, raw)
         isTank = raw.isTank or false,
         isSpell = isSpell,
         isDualWield = raw.isDualWield or false,
+        disableDualWield = raw.disableDualWield and true or false,
         colorHex = raw.colorHex or "00d1ff",
         normalizeFactor = normFactor,
         hide1H = raw.hide1H or false,
@@ -882,6 +889,7 @@ function Scales:CreateFromTemplate(name, starterID)
         isTank = tpl.isTank,
         isSpell = tpl.isSpell,
         isDualWield = tpl.isDualWield,
+        disableDualWield = tpl.disableDualWield and true or false,
         colorHex = tpl.colorHex,
         weights = CopyTable(tpl.baseWeights),
         caps = CopyTable(tpl.baseCaps),
@@ -917,6 +925,7 @@ function Scales:Copy(sourceID, newName)
         isTank = src.isTank,
         isSpell = src.isSpell,
         isDualWield = src.isDualWield,
+        disableDualWield = src.disableDualWield and true or false,
         colorHex = src.colorHex,
         normalizeFactor = src.normalizeFactor,
         hide1H = src.hide1H,
@@ -1146,6 +1155,7 @@ function Scales:CreateFromGenerator(name, payload)
         isTank = payload.isTank and true or false,
         isSpell = payload.isSpell and true or false,
         isDualWield = payload.isDualWield and true or false,
+        disableDualWield = payload.disableDualWield and true or false,
         colorHex = "00d1ff",
         weights = CopyTable(payload.weights),
         caps = CopyTable(payload.caps or (ns.Caps and ns.Caps.DEFAULT_CAPS) or {}),
@@ -1179,6 +1189,7 @@ function Scales:ApplyGeneratorToCustom(scaleID, payload)
     raw.isTank = payload.isTank and true or false
     raw.isSpell = payload.isSpell and true or false
     raw.isDualWield = payload.isDualWield and true or false
+    raw.disableDualWield = payload.disableDualWield and true or false
     raw.weights = CopyTable(payload.weights)
     raw.caps = raw.caps or {}
     for k, v in pairs(payload.caps or {}) do

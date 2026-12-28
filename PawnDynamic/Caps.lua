@@ -347,6 +347,34 @@ function Caps:GetCharacterStats()
         resistances[sc.key] = ReadUnitResistance(sc.schoolIndex, gear[sc.key])
     end
 
+    -- Main-hand attack speed (used to convert flat BONUS_WEAPON_DMG on rings/trinkets into MELEE_DPS)
+    local mainHandSpeed = nil
+    if ns.class == "DRUID" and type(_G.GetShapeshiftFormID) == "function" then
+        local okF, formID = pcall(_G.GetShapeshiftFormID)
+        formID = okF and ns.PlainNumber(formID)
+        if formID == 1 then
+            mainHandSpeed = 1.0 -- Cat Form
+        elseif formID == 5 or formID == 8 then
+            mainHandSpeed = 2.5 -- Bear / Dire Bear Form
+        end
+    end
+    if not mainHandSpeed and type(_G.UnitAttackSpeed) == "function" then
+        local okSpd, mhSpd = pcall(_G.UnitAttackSpeed, "player")
+        mhSpd = okSpd and ns.PlainNumber(mhSpd)
+        if mhSpd and mhSpd > 0.4 then
+            mainHandSpeed = mhSpd
+        end
+    end
+    if not mainHandSpeed and type(_G.GetInventoryItemLink) == "function" and ns.Parser and ns.Parser.Get then
+        local okL, mhLink = pcall(_G.GetInventoryItemLink, "player", 16)
+        mhLink = okL and ns.PlainText(mhLink)
+        local mhInfo = mhLink and ns.Parser:Get(mhLink)
+        if type(mhInfo) == "table" and mhInfo.speed and mhInfo.speed > 0.4 then
+            mainHandSpeed = mhInfo.speed
+        end
+    end
+    mainHandSpeed = mainHandSpeed or 2.6
+
     statsCache = {
         level = level,
         race = race,
@@ -391,6 +419,7 @@ function Caps:GetCharacterStats()
         dualWielding = gear.dualWielding,
         wieldedSubclasses = gear.wieldedSubclasses,
         resistances = resistances,
+        mainHandSpeed = mainHandSpeed,
     }
     statsGen = ns.generation
     return statsCache
@@ -1083,11 +1112,11 @@ end
 -- Formula: Effective = f(CharVal - OldItem + NewItem) - f(CharVal - OldItem)
 ------------------------------------------------------------------------
 
-local function SumReplacedStat(replacedItems, statKey, useCurrent)
+local function SumReplacedStat(replacedItems, statKey, useCurrent, extraReplacedStats)
+    local sum = (extraReplacedStats and extraReplacedStats[statKey]) or 0
     if not replacedItems then
-        return 0
+        return sum
     end
-    local sum = 0
     for i = 1, #replacedItems do
         local item = replacedItems[i]
         if item then
@@ -1105,8 +1134,22 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
     local useCurrent = opts.useCurrent or false
     local hand = opts.hand or "main"
     local ignoreCaps = opts.ignoreCaps or (scale.caps and scale.caps.enableCaps == false)
+    local extraStats = opts.extraStats
+    local extraReplacedStats = opts.extraReplacedStats
 
-    local itemStats = (useCurrent and newInfo.currentStats) or newInfo.stats or {}
+    local baseItemStats = (useCurrent and newInfo.currentStats) or newInfo.stats or {}
+    local itemStats = baseItemStats
+    if extraStats and next(extraStats) then
+        itemStats = {}
+        for k, v in pairs(baseItemStats) do
+            itemStats[k] = v
+        end
+        for k, v in pairs(extraStats) do
+            if type(v) == "number" and v ~= 0 then
+                itemStats[k] = (itemStats[k] or 0) + v
+            end
+        end
+    end
     local itemDps = (useCurrent and newInfo.currentDps) or newInfo.dps
     local itemHit = (useCurrent and newInfo.currentHit) or newInfo.hit
     local itemSpeed = (useCurrent and newInfo.currentSpeed) or newInfo.speed
@@ -1126,10 +1169,10 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
     local contributions = {}
 
     -- Precompute avoidance baseline (without old item(s)) for combat-table rule
-    local oldDef = SumReplacedStat(replacedItems, "DEFENSE", useCurrent)
-    local oldDodge = SumReplacedStat(replacedItems, "DODGE", useCurrent)
-    local oldParry = SumReplacedStat(replacedItems, "PARRY", useCurrent)
-    local oldBlock = SumReplacedStat(replacedItems, "BLOCK", useCurrent)
+    local oldDef = SumReplacedStat(replacedItems, "DEFENSE", useCurrent, extraReplacedStats)
+    local oldDodge = SumReplacedStat(replacedItems, "DODGE", useCurrent, extraReplacedStats)
+    local oldParry = SumReplacedStat(replacedItems, "PARRY", useCurrent, extraReplacedStats)
+    local oldBlock = SumReplacedStat(replacedItems, "BLOCK", useCurrent, extraReplacedStats)
 
     local newDef = itemStats.DEFENSE or 0
     local newDodge = itemStats.DODGE or 0
@@ -1151,7 +1194,7 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
     for statKey, rawAmount in pairs(itemStats) do
         local weight = weights[statKey]
         if weight and weight ~= 0 and rawAmount ~= 0 then
-            local oldVal = SumReplacedStat(replacedItems, statKey, useCurrent)
+            local oldVal = SumReplacedStat(replacedItems, statKey, useCurrent, extraReplacedStats)
             local effAmount = rawAmount
             local capped = false
 
@@ -1200,14 +1243,14 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
                     capped = effAmount < rawAmount - 0.001
                 elseif statKey == "SPELL_DAMAGE" and rc.spellDamageTarget > 0 then
                     local charSP, schoolKey = self:GetCurrentSpellDamageForScale(scale, st)
-                    local oldSP = oldVal + (schoolKey and SumReplacedStat(replacedItems, schoolKey, useCurrent) or 0)
+                    local oldSP = oldVal + (schoolKey and SumReplacedStat(replacedItems, schoolKey, useCurrent, extraReplacedStats) or 0)
                     local base = math.max(0, charSP - oldSP)
                     effAmount = Caps.CurveSoft(base + rawAmount, rc.spellDamageTarget, rc.sustainBeyond)
                         - Caps.CurveSoft(base, rc.spellDamageTarget, rc.sustainBeyond)
                     capped = effAmount < rawAmount - 0.001
                 elseif SPELL_DAMAGE_SCHOOL_SET[statKey] and rc.spellDamageTarget > 0 then
                     local charSchoolSP = (st.spellDamageSchools and st.spellDamageSchools[statKey]) or st.spellDamage or 0
-                    local oldSP = oldVal + SumReplacedStat(replacedItems, "SPELL_DAMAGE", useCurrent)
+                    local oldSP = oldVal + SumReplacedStat(replacedItems, "SPELL_DAMAGE", useCurrent, extraReplacedStats)
                     local base = math.max(0, charSchoolSP - oldSP)
                     effAmount = Caps.CurveSoft(base + rawAmount, rc.spellDamageTarget, rc.sustainBeyond)
                         - Caps.CurveSoft(base, rc.spellDamageTarget, rc.sustainBeyond)
@@ -1269,6 +1312,26 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
         end
     end
 
+    local bonusWepDmg = (newInfo.classID ~= 2) and itemStats.BONUS_WEAPON_DMG or nil
+    if bonusWepDmg and bonusWepDmg ~= 0 then
+        local mhSpd = (st.mainHandSpeed and st.mainHandSpeed > 0.4) and st.mainHandSpeed or 2.6
+        local bonusDps = bonusWepDmg / mhSpd
+        local w = weights.MELEE_DPS or 0
+        if w ~= 0 then
+            local ep = bonusDps * w
+            rawScore = rawScore + ep
+            totalScore = totalScore + ep
+            contributions.BONUS_WEAPON_DMG = {
+                rawAmount = bonusWepDmg,
+                effectiveAmount = bonusDps,
+                weight = w,
+                rawEP = ep,
+                effectiveEP = ep,
+                capped = false,
+            }
+        end
+    end
+
     if itemSpeed and itemSpeed > 0 and itemDps then
         local spdKey = newInfo.ranged and "RANGED_SPEED" or (hand == "off" and "OFFHAND_SPEED" or "MELEE_SPEED")
         local w = weights[spdKey] or 0
@@ -1292,8 +1355,8 @@ function Caps:EvaluateItemDelta(newInfo, replacedItems, scale, opts)
                     local baseHitWithoutOld = math.max(0,
                         (rc.hitKind == "ranged" and st.effectiveRangedHit or st.effectiveMeleeHit)
                         + ((rc.hitKind == "ranged" and rc.hitOffsets.rangedHit or rc.hitOffsets.meleeHit) or 0)
-                        - SumReplacedStat(replacedItems, "HIT", useCurrent))
-                    local baseExpWithoutOld = math.max(0, st.effectiveExpertise - SumReplacedStat(replacedItems, "EXPERTISE", useCurrent))
+                        - SumReplacedStat(replacedItems, "HIT", useCurrent, extraReplacedStats))
+                    local baseExpWithoutOld = math.max(0, st.effectiveExpertise - SumReplacedStat(replacedItems, "EXPERTISE", useCurrent, extraReplacedStats))
                     local wsHitEquiv = val * 0.4
                     local wsExpEquiv = val * 0.2
                     local effHitFrac = (wsHitEquiv > 0) and ((Caps.CurveHit(baseHitWithoutOld + wsHitEquiv, rc.hitHard, rc.dwSoftCap, rc.dwBeyond, rc.dwHard)

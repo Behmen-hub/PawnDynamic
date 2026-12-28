@@ -208,6 +208,26 @@ L["Main hand"] = "Mano primaria"
 L["Off hand"] = "Mano secondaria"
 L["replaces: %s"] = "sostituisce: %s"
 L["%s to off hand"] = "%s → Mano secondaria"
+L["replaces %s"] = "sostituisce %s"
+L["%s -> replaces %s"] = "%s → sostituisce %s"
+L["+%dpc Set"] = "+%dp Set"
+L["-%dpc Set"] = "-%dp Set"
+L["Crafted item:"] = "Oggetto creato:"
+L["Export BiS Profile"] = "Esporta profilo BiS"
+L["Import BiS Profile"] = "Importa profilo BiS"
+L["Press Ctrl+C to copy this BiS profile string:"] = "Premi Ctrl+C per copiare questa stringa del profilo BiS:"
+L["Paste a PawnDynamicBiS string below:"] = "Incolla una stringa PawnDynamicBiS qui sotto:"
+L["Class mismatch"] = "Classe diversa"
+L["This BiS profile is for %s, but your character is %s. Import anyway?"] = "Questo profilo BiS è per %s, ma il tuo personaggio è %s. Importare comunque?"
+L["Imported BiS profile \"%s\" (%d items, %d enchants)."] = "Profilo BiS \"%s\" importato (%d oggetti, %d incantamenti)."
+L["Skipped %d unknown or invalid ID(s) during BiS import."] = "Ignorati %d ID sconosciuti o non validi durante l'importazione BiS."
+L["Sort: A-Z"] = "Ordine: A-Z"
+L["Sort: Open"] = "Ordine: Aperti"
+L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."] = "Cambia ordinamento gruppi: Alfabetico (A-Z) vs. Più oggetti mancanti prima (completati in fondo)."
+L["Alert on open BiS drops & loot rolls"] = "Avvisa per drop BiS aperti e tiri di bottino"
+L["Play sound on open BiS drop alert"] = "Riproduci suono per avviso drop BiS"
+L["BiS Drop!"] = "Drop BiS!"
+L["Bonus weapon damage"] = "Danni arma bonus"
 L["Enter profile name:"] = "Inserisci nome profilo:"
 L["Enter new name for %s:"] = "Nuovo nome per %s:"
 L["Enter name for copy of %s:"] = "Nome per la copia di %s:"
@@ -220,6 +240,7 @@ L["Yellow values are customized."] = "I valori in giallo sono personalizzati."
 L["Normalize values (like Wowhead)"] = "Normalizza valori (come Wowhead)"
 L["Hide 1H upgrades"] = "Nascondi miglioramenti 1M"
 L["Hide 2H upgrades"] = "Nascondi miglioramenti 2M"
+L["Disable Dual-Wield"] = "Disattiva doppia arma"
 L["Unusable armor & weapon types"] = "Tipi di armatura e armi inutilizzabili"
 L["Unusable"] = "Inutilizzabile"
 L["Select a stat or edit values directly. Press Tab for next row."] = "Modifica i pesi direttamente. Premi Tab per il campo successivo."
@@ -594,6 +615,8 @@ locale.grammar = function(P)
         { "velocità d'attacco" .. GAP .. NUM .. "%%", "HASTE" },
         { "celerità" .. GAP .. NUM .. "%%", "HASTE" },
         { "indice di celerità" .. GAP .. NUM, P.Rating("HASTE") },
+        { "danni dell'arma" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
+        { "danni in mischia" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
     }
     local names = {
         ["forza"] = "STRENGTH", ["agilità"] = "AGILITY", ["tempra"] = "STAMINA",
@@ -604,6 +627,8 @@ locale.grammar = function(P)
         ["indice di critico"] = P.Rating("CRIT"), ["indice di celerità"] = P.Rating("HASTE"),
         ["perizia"] = "EXPERTISE", ["potenza magica"] = P.AddSpellPower,
         ["tutte le resistenze"] = P.AddAllResistances,
+        ["danni dell'arma"] = "BONUS_WEAPON_DMG",
+        ["danni in mischia"] = "BONUS_WEAPON_DMG",
     }
     local skip = { "usa:", "equipaggiato:", "set:", "richiede", "classi:", "razze:", "integrità", "livello oggetto", "prezzo", "unico", "vincolato", "\"" }
     local words = {

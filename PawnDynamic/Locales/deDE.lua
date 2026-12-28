@@ -148,6 +148,7 @@ L["Yellow values are customized."] = "Gelbe Werte wurden von dir angepasst."
 L["Normalize values (like Wowhead)"] = "Werte normalisieren (wie Wowhead)"
 L["Hide 1H upgrades"] = "1H-Verbesserungen ausblenden"
 L["Hide 2H upgrades"] = "2H-Verbesserungen ausblenden"
+L["Disable Dual-Wield"] = "Dual-Wield deaktivieren"
 L["Unusable armor & weapon types"] = "Unbenutzbare Rüstungs- & Waffentypen"
 L["Unusable"] = "Unbenutzbar"
 L["Select a stat or edit values directly. Press Tab for next row."] = "Werte direkt bearbeiten. Tab springt zum nächsten Feld."
@@ -273,6 +274,26 @@ L["Main hand"] = "Haupthand"
 L["Off hand"] = "Nebenhand"
 L["replaces: %s"] = "ersetzt: %s"
 L["%s to off hand"] = "%s → Nebenhand"
+L["replaces %s"] = "ersetzt %s"
+L["%s -> replaces %s"] = "%s → ersetzt %s"
+L["+%dpc Set"] = "+%der Set"
+L["-%dpc Set"] = "-%der Set"
+L["Crafted item:"] = "Hergestelltes Item:"
+L["Export BiS Profile"] = "BiS-Profil exportieren"
+L["Import BiS Profile"] = "BiS-Profil importieren"
+L["Press Ctrl+C to copy this BiS profile string:"] = "Strg+C drücken, um diesen BiS-Profil-String zu kopieren:"
+L["Paste a PawnDynamicBiS string below:"] = "Unten einen PawnDynamicBiS-String einfügen:"
+L["Class mismatch"] = "Klassenabweichung"
+L["This BiS profile is for %s, but your character is %s. Import anyway?"] = "Dieses BiS-Profil ist für %s, dein Charakter ist jedoch %s. Trotzdem importieren?"
+L["Imported BiS profile \"%s\" (%d items, %d enchants)."] = "BiS-Profil „%s“ importiert (%d Items, %d Verzauberungen)."
+L["Skipped %d unknown or invalid ID(s) during BiS import."] = "%d unbekannte oder ungültige ID(s) beim BiS-Import übersprungen."
+L["Sort: A-Z"] = "Sort.: A-Z"
+L["Sort: Open"] = "Sort.: Offen"
+L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."] = "Gruppensortierung umschalten: Alphabetisch (A-Z) vs. Meiste offene Items zuerst (fertige Gruppen unten)."
+L["Alert on open BiS drops & loot rolls"] = "Hinweis bei offenen BiS-Drops & Würfelrollen"
+L["Play sound on open BiS drop alert"] = "Ton bei offenem BiS-Drop-Hinweis abspielen"
+L["BiS Drop!"] = "BiS-Drop!"
+L["Bonus weapon damage"] = "Bonus-Waffenschaden"
 L["[Cap]"] = "[Cap]"
 L["Base:"] = "Basis:"
 L["Current:"] = "Aktuell:"
@@ -803,6 +824,13 @@ locale.grammar = function(P)
         -- Armor Penetration
         { "ignorieren " .. NUM .. " rüstung", "ARMOR_PEN" },
         { "rüstungsdurchschlag.-um " .. NUM, "ARMOR_PEN" },
+
+        -- Bonus Weapon / Melee Damage (rings, trinkets, neck, enchants)
+        { "nahkampfwaffenschaden.-um " .. NUM, "BONUS_WEAPON_DMG" },
+        { "waffenschaden.-um " .. NUM, "BONUS_WEAPON_DMG" },
+        { "nahkampfschaden.-um " .. NUM, "BONUS_WEAPON_DMG" },
+        { "%+" .. NUM .. " waffenschaden", "BONUS_WEAPON_DMG" },
+        { "%+" .. NUM .. " nahkampfschaden", "BONUS_WEAPON_DMG" },
     }
 
     local names = {
@@ -886,6 +914,9 @@ locale.grammar = function(P)
         ["schattenschaden"] = "SHADOW_DAMAGE",
         ["heiligzauberschaden"] = "HOLY_DAMAGE",
         ["heiligschaden"] = "HOLY_DAMAGE",
+        ["waffenschaden"] = "BONUS_WEAPON_DMG",
+        ["nahkampfschaden"] = "BONUS_WEAPON_DMG",
+        ["nahkampfwaffenschaden"] = "BONUS_WEAPON_DMG",
     }
 
     local skip = {

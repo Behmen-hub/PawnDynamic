@@ -61,6 +61,7 @@ Parser.statLabels = {
     BLOCK_VALUE = L["Block value"],
     HP5 = L["Health per 5 sec"],
     RESILIENCE = L["Resilience"],
+    BONUS_WEAPON_DMG = L["Bonus weapon damage"],
     ALL_RES = L["All resistances"],
     ARCANE_RES = L["Arcane resistance"],
     FIRE_RES = L["Fire resistance"],
@@ -677,6 +678,38 @@ local RANGED_LOCS = {
     INVTYPE_THROWN = true,
 }
 
+local PROFESSION_TOOL_IDS = {
+    [2901] = true,  -- Mining Pick
+    [5956] = true,  -- Blacksmith Hammer
+    [6219] = true,  -- Arclight Spanner
+    [6256] = true,  -- Fishing Pole
+    [6365] = true,  -- Strong Fishing Pole
+    [6367] = true,  -- Big Iron Fishing Pole
+    [7005] = true,  -- Skinning Knife
+    [12225] = true, -- Blump Family Fishing Pole
+    [19022] = true, -- Nat Pagle's Extreme Angler FC-5000
+    [19970] = true, -- Arcanite Fishing Pole
+}
+
+local function IsProfessionTool(id, classID, subclassID, quality, basePayload)
+    if classID == 2 and subclassID == 20 then
+        return true
+    end
+    if id and PROFESSION_TOOL_IDS[id] then
+        return true
+    end
+    if classID == 2 and subclassID == 14 then
+        if basePayload and basePayload.stats and next(basePayload.stats) ~= nil then
+            return false
+        end
+        if basePayload and (basePayload.dps or 0) >= 15 and (quality or 0) >= 2 then
+            return false
+        end
+        return true
+    end
+    return false
+end
+
 local function ResolveItemTypeKey(equipLoc, classID, subclassID)
     if equipLoc == "INVTYPE_CLOAK" then
         return nil
@@ -826,8 +859,17 @@ local function IsUniqueLine(text)
     return false
 end
 
-local function ParseTooltipIntoPayload(itemString, equipLoc, forceScan)
-    local lines = ReadTooltipLines(itemString, forceScan)
+local WEAPON_EQUIP_LOCS = {
+    INVTYPE_WEAPON = true,
+    INVTYPE_2HWEAPON = true,
+    INVTYPE_WEAPONMAINHAND = true,
+    INVTYPE_WEAPONOFFHAND = true,
+    INVTYPE_RANGED = true,
+    INVTYPE_RANGEDRIGHT = true,
+    INVTYPE_THROWN = true,
+}
+
+local function ParseLinesIntoPayload(lines, equipLoc)
     if not lines or #lines <= 1 then
         return nil
     end
@@ -993,6 +1035,9 @@ local function ParseTooltipIntoPayload(itemString, equipLoc, forceScan)
     end
 
     local stats = payload.stats
+    if WEAPON_EQUIP_LOCS[equipLoc] then
+        stats.BONUS_WEAPON_DMG = nil
+    end
     if stats.impliedDamage and not stats.SPELL_DAMAGE then
         if not ns.options or ns.options.healingToDamageFallback ~= false then
             stats.SPELL_DAMAGE = stats.impliedDamage
@@ -1022,6 +1067,229 @@ local function ParseTooltipIntoPayload(itemString, equipLoc, forceScan)
     end
 
     return payload
+end
+
+local function ParseTooltipIntoPayload(itemString, equipLoc, forceScan)
+    local lines = ReadTooltipLines(itemString, forceScan)
+    if not lines or #lines <= 1 then
+        return nil
+    end
+    return ParseLinesIntoPayload(lines, equipLoc)
+end
+
+------------------------------------------------------------------------
+-- Embedded Crafted Item Extraction for Recipe Tooltips (All 10 Locales)
+------------------------------------------------------------------------
+
+local INVTYPE_BY_LOCALIZED = nil
+local SUBCLASS_BY_LOCALIZED = nil
+
+local function BuildRecipeLookupTables()
+    if INVTYPE_BY_LOCALIZED then
+        return
+    end
+    INVTYPE_BY_LOCALIZED = {}
+    local invKeys = {
+        "INVTYPE_HEAD", "INVTYPE_NECK", "INVTYPE_SHOULDER", "INVTYPE_CHEST", "INVTYPE_ROBE",
+        "INVTYPE_WAIST", "INVTYPE_LEGS", "INVTYPE_FEET", "INVTYPE_WRIST", "INVTYPE_HAND",
+        "INVTYPE_FINGER", "INVTYPE_TRINKET", "INVTYPE_CLOAK", "INVTYPE_WEAPON",
+        "INVTYPE_2HWEAPON", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND",
+        "INVTYPE_SHIELD", "INVTYPE_HOLDABLE", "INVTYPE_RANGED", "INVTYPE_RANGEDRIGHT",
+        "INVTYPE_THROWN", "INVTYPE_RELIC",
+    }
+    for i = 1, #invKeys do
+        local key = invKeys[i]
+        local locVal = ns.PlainText(_G[key])
+        if locVal then
+            INVTYPE_BY_LOCALIZED[ns.Lower(ns.Trim(locVal))] = key
+        end
+    end
+
+    SUBCLASS_BY_LOCALIZED = {}
+    local getSubInfo = (C_Item and C_Item.GetItemSubClassInfo) or _G.GetItemSubClassInfo
+    if type(getSubInfo) == "function" then
+        for _, sub in ipairs({ 1, 2, 3, 4, 6 }) do
+            local ok, name = pcall(getSubInfo, 4, sub)
+            local clean = ok and ns.PlainText(name)
+            if clean then
+                SUBCLASS_BY_LOCALIZED[ns.Lower(ns.Trim(clean))] = { classID = 4, subclassID = sub }
+            end
+        end
+        for sub = 0, 20 do
+            local ok, name = pcall(getSubInfo, 2, sub)
+            local clean = ok and ns.PlainText(name)
+            if clean then
+                SUBCLASS_BY_LOCALIZED[ns.Lower(ns.Trim(clean))] = { classID = 2, subclassID = sub }
+            end
+        end
+    end
+end
+
+local function IsBlankLineText(s)
+    if not s then
+        return true
+    end
+    local clean = ns.Trim(StripColors(s))
+    return clean == ""
+end
+
+local function LooksLikeReagentHeader(rawText)
+    if not rawText or rawText == "" then
+        return false
+    end
+    local clean = ns.Lower(ns.Trim(StripColors(rawText)))
+    if WORDS.requires and clean:match(WORDS.requires) then
+        return true
+    end
+    for _, p in ipairs({ "reagents:", "reagenzien:", "composants", "materiales:", "reagenti:", "reagentes:", "материалы:", "재료:", "材料" }) do
+        if clean:sub(1, #p) == p then
+            return true
+        end
+    end
+    return false
+end
+
+function Parser:ParseRecipeEmbeddedItem(lines, recipeID)
+    if type(lines) ~= "table" or #lines < 4 then
+        return nil
+    end
+    BuildRecipeLookupTables()
+
+    local slotIdx = nil
+    local equipLoc = nil
+    local rightTextClean = nil
+    for i = 3, #lines do
+        local line = lines[i]
+        local leftClean = line and line.left and ns.Trim(StripColors(line.left))
+        if leftClean and leftClean ~= "" then
+            local locMatch = INVTYPE_BY_LOCALIZED[ns.Lower(leftClean)]
+            if locMatch then
+                slotIdx = i
+                equipLoc = locMatch
+                rightTextClean = line.right and ns.Trim(StripColors(line.right)) or nil
+                break
+            end
+        end
+    end
+
+    if not slotIdx or not equipLoc then
+        return nil
+    end
+
+    local startIdx = slotIdx
+    for back = 1, 3 do
+        local prev = slotIdx - back
+        if prev <= 2 then
+            break
+        end
+        local pl = lines[prev]
+        if not pl or IsBlankLineText(pl.left) then
+            break
+        end
+        local pClean = ns.Lower(ns.Trim(StripColors(pl.left)))
+        if (WORDS.use and pClean:match(WORDS.use)) or (WORDS.requires and pClean:match(WORDS.requires)) then
+            break
+        end
+        startIdx = prev
+    end
+
+    local craftedName = lines[startIdx] and lines[startIdx].left and ns.Trim(StripColors(lines[startIdx].left)) or nil
+    if not craftedName or craftedName == "" then
+        return nil
+    end
+
+    local subLines = {}
+    for i = startIdx, #lines do
+        local line = lines[i]
+        if i > slotIdx and (not line or IsBlankLineText(line.left) or LooksLikeReagentHeader(line.left)) then
+            break
+        end
+        subLines[#subLines + 1] = line
+    end
+
+    if #subLines <= 1 then
+        return nil
+    end
+
+    local classID, subclassID = 0, 0
+    if rightTextClean and rightTextClean ~= "" then
+        local mapped = SUBCLASS_BY_LOCALIZED[ns.Lower(rightTextClean)]
+        if mapped then
+            classID = mapped.classID
+            subclassID = mapped.subclassID
+        end
+    end
+    if classID == 0 then
+        if equipLoc == "INVTYPE_CLOAK" then
+            classID, subclassID = 4, 1
+        elseif equipLoc == "INVTYPE_SHIELD" then
+            classID, subclassID = 4, 6
+        elseif equipLoc == "INVTYPE_HOLDABLE" or equipLoc == "INVTYPE_RELIC" or equipLoc == "INVTYPE_FINGER" or equipLoc == "INVTYPE_TRINKET" or equipLoc == "INVTYPE_NECK" then
+            classID, subclassID = 4, 0
+        end
+    end
+
+    local basePayload = ParseLinesIntoPayload(subLines, equipLoc)
+    if not basePayload then
+        return nil
+    end
+
+    local isTool = IsProfessionTool(nil, classID, subclassID, 2, basePayload)
+    if isTool then
+        return nil
+    end
+
+    local info = {
+        id = nil,
+        recipeID = ns.PlainNumber(recipeID),
+        name = craftedName,
+        link = nil,
+        itemString = nil,
+        fullItemString = nil,
+        isEnchanted = false,
+        quality = 2,
+        itemLevel = 0,
+        minLevel = 0,
+        sellPrice = 0,
+        icon = nil,
+        equipLoc = equipLoc,
+        classID = classID,
+        subclassID = subclassID,
+        itemTypeKey = ResolveItemTypeKey(equipLoc, classID, subclassID),
+        ranged = RANGED_LOCS[equipLoc] or false,
+        unusable = basePayload.unusable,
+        hasRedLine = basePayload.hasRedLine,
+        colored = basePayload.colored,
+        hasProcOrUse = basePayload.hasProcOrUse,
+        isUnique = basePayload.isUnique or false,
+        isProfessionTool = false,
+        setID = nil,
+        setName = basePayload.setName,
+        setMaxPieces = basePayload.setMaxPieces,
+        setBonuses = basePayload.setBonuses,
+        setPending = false,
+        stats = basePayload.stats,
+        skills = basePayload.skills,
+        dps = basePayload.dps,
+        hit = basePayload.hit,
+        speed = basePayload.speed,
+        minDamage = basePayload.minDamage,
+        maxDamage = basePayload.maxDamage,
+        unread = basePayload.unread,
+        lines = basePayload.lines,
+        currentStats = basePayload.stats,
+        currentSkills = basePayload.skills,
+        currentDps = basePayload.dps,
+        currentHit = basePayload.hit,
+        currentSpeed = basePayload.speed,
+        currentMinDamage = basePayload.minDamage,
+        currentMaxDamage = basePayload.maxDamage,
+    }
+
+    if not next(info.stats) and not info.dps and not info.hasProcOrUse then
+        return nil
+    end
+    return info
 end
 
 ------------------------------------------------------------------------
@@ -1182,6 +1450,7 @@ function Parser:Get(link)
         colored = basePayload.colored,
         hasProcOrUse = basePayload.hasProcOrUse,
         isUnique = basePayload.isUnique or false,
+        isProfessionTool = IsProfessionTool(id, classID, subclassID, ns.PlainNumber(quality, 1), basePayload),
         setID = setID,
         setName = resolvedSetName,
         setMaxPieces = basePayload.setMaxPieces,

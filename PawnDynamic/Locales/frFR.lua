@@ -148,6 +148,7 @@ L["Yellow values are customized."] = "Les valeurs en jaune ont été modifiées.
 L["Normalize values (like Wowhead)"] = "Normaliser les valeurs"
 L["Hide 1H upgrades"] = "Masquer les améliorations 1M"
 L["Hide 2H upgrades"] = "Masquer les améliorations 2M"
+L["Disable Dual-Wield"] = "Désactiver l'ambidextrie"
 L["Unusable armor & weapon types"] = "Types d'armures et d'armes inutilisables"
 L["Unusable"] = "Inutilisable"
 L["Select a stat or edit values directly. Press Tab for next row."] = "Modifiez directement les valeurs. Tab passe au champ suivant."
@@ -265,6 +266,26 @@ L["Main hand"] = "Main droite"
 L["Off hand"] = "Main gauche"
 L["replaces: %s"] = "remplace : %s"
 L["%s to off hand"] = "%s → Main gauche"
+L["replaces %s"] = "remplace %s"
+L["%s -> replaces %s"] = "%s → remplace %s"
+L["+%dpc Set"] = "+%dp Set"
+L["-%dpc Set"] = "-%dp Set"
+L["Crafted item:"] = "Objet fabriqué :"
+L["Export BiS Profile"] = "Exporter le profil BiS"
+L["Import BiS Profile"] = "Importer un profil BiS"
+L["Press Ctrl+C to copy this BiS profile string:"] = "Appuyez sur Ctrl+C pour copier cette chaîne de profil BiS :"
+L["Paste a PawnDynamicBiS string below:"] = "Collez une chaîne PawnDynamicBiS ci-dessous :"
+L["Class mismatch"] = "Classe différente"
+L["This BiS profile is for %s, but your character is %s. Import anyway?"] = "Ce profil BiS est pour %s, mais votre personnage est %s. Importer quand même ?"
+L["Imported BiS profile \"%s\" (%d items, %d enchants)."] = "Profil BiS « %s » importé (%d objets, %d enchantements)."
+L["Skipped %d unknown or invalid ID(s) during BiS import."] = "%d ID inconnu(s) ou invalide(s) ignoré(s) lors de l'import BiS."
+L["Sort: A-Z"] = "Tri : A-Z"
+L["Sort: Open"] = "Tri : Manquants"
+L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."] = "Basculer le tri des groupes : Alphabétique (A-Z) vs. Plus d'objets manquants en premier (groupes terminés en bas)."
+L["Alert on open BiS drops & loot rolls"] = "Alerte sur les drops BiS ouverts et jets de butin"
+L["Play sound on open BiS drop alert"] = "Jouer un son lors d'une alerte BiS"
+L["BiS Drop!"] = "Drop BiS !"
+L["Bonus weapon damage"] = "Dégâts d'arme bonus"
 L["[Cap]"] = "[Cap]"
 L["Base:"] = "Base :"
 L["Current:"] = "Actuel :"
@@ -695,6 +716,8 @@ locale.grammar = function(P)
         { "vitesse d'attaque" .. GAP .. NUM .. "%%", "HASTE" },
         { "score de hâte" .. GAP .. NUM, P.Rating("HASTE") },
         { "hâte" .. GAP .. NUM .. "%%", "HASTE" },
+        { "dégâts des armes" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
+        { "dégâts en mêlée" .. GAP .. NUM, "BONUS_WEAPON_DMG" },
     }
 
     local names = {
@@ -714,6 +737,8 @@ locale.grammar = function(P)
         ["résistance aux arcanes"] = "ARCANE_RES", ["résistance au feu"] = "FIRE_RES",
         ["résistance au givre"] = "FROST_RES", ["résistance à la nature"] = "NATURE_RES",
         ["résistance à l'ombre"] = "SHADOW_RES",
+        ["dégâts des armes"] = "BONUS_WEAPON_DMG",
+        ["dégâts en mêlée"] = "BONUS_WEAPON_DMG",
     }
 
     local skip = {

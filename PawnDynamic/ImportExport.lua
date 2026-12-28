@@ -245,6 +245,9 @@ function ImportExport:Export(scaleID)
     if scale.hide2H then
         parts[#parts + 1] = "DoNotShow2HUpgrades=1"
     end
+    if scale.disableDualWield then
+        parts[#parts + 1] = "DisableDualWield=1"
+    end
 
     local statPairs = {}
     for statKey, val in pairs(scale.weights or {}) do
@@ -380,6 +383,7 @@ function ImportExport:ExportBackup()
         if raw.isTank then parts[#parts + 1] = "Tank=1" end
         if raw.isSpell then parts[#parts + 1] = "Spell=1" end
         if raw.isDualWield then parts[#parts + 1] = "DW=1" end
+        if raw.disableDualWield ~= nil then parts[#parts + 1] = "DisableDW=" .. (raw.disableDualWield and "1" or "0") end
         if raw.hide1H then parts[#parts + 1] = "Hide1H=1" end
         if raw.hide2H then parts[#parts + 1] = "Hide2H=1" end
         if raw.normalizeFactor and raw.normalizeFactor > 0 then
@@ -502,6 +506,7 @@ local function ParseSingleTag(tag)
     local normalizeFactor = nil
     local hide1H = false
     local hide2H = false
+    local disableDualWield = nil
 
     local pairsList = SplitTagPairs(body)
     for i = 1, #pairsList do
@@ -540,6 +545,9 @@ local function ParseSingleTag(tag)
                 elseif k == "DoNotShow2HUpgrades" then
                     local lv = v:lower()
                     hide2H = (lv == "1" or lv == "true")
+                elseif k == "DisableDualWield" then
+                    local lv = v:lower()
+                    disableDualWield = (lv == "1" or lv == "true")
                 elseif UNUSABLE_KEYS[k] then
                     explicitUnusable[k] = true
                     if v == "X" or v == "x" or ParseFiniteNumber(v) == -1000000 then
@@ -593,6 +601,7 @@ local function ParseSingleTag(tag)
         normalizeFactor = normalizeFactor,
         hide1H = hide1H,
         hide2H = hide2H,
+        disableDualWield = disableDualWield,
         weights = weights,
         unusableTypes = unusableTypes,
     }
@@ -693,6 +702,8 @@ local function ParseBackupBlock(blockBody)
                 data.isSpell = (v == "1" or v:lower() == "true")
             elseif k == "DW" then
                 data.isDualWield = (v == "1" or v:lower() == "true")
+            elseif k == "DisableDW" then
+                data.disableDualWield = (v == "1" or v:lower() == "true")
             elseif k == "Hide1H" then
                 data.hide1H = (v == "1" or v:lower() == "true")
             elseif k == "Hide2H" then
@@ -846,6 +857,7 @@ function ImportExport:ImportBackup(inputText, duplicatePolicy)
             isTank = isTank,
             isSpell = isSpell,
             isDualWield = isDualWield,
+            disableDualWield = (data.disableDualWield ~= nil) and data.disableDualWield or false,
             colorHex = data.colorHex or "00d1ff",
             normalizeFactor = data.normalizeFactor,
             hide1H = data.hide1H or false,
@@ -962,6 +974,7 @@ function ImportExport:Import(inputText, overwrite)
             isTank = isTank,
             isSpell = isSpell,
             isDualWield = isDualWield,
+            disableDualWield = (data.disableDualWield ~= nil) and data.disableDualWield or isTank,
             colorHex = data.colorHex or "00d1ff",
             normalizeFactor = data.normalizeFactor,
             hide1H = data.hide1H,
@@ -979,4 +992,115 @@ function ImportExport:Import(inputText, overwrite)
 
     ns:Changed(false)
     return true, lastScale
+end
+
+------------------------------------------------------------------------
+-- BiS Profile Share-Strings (PawnDynamicBiS: v1)
+------------------------------------------------------------------------
+
+local BIS_SLOT_ORDER = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 }
+
+function ImportExport:EncodeBiSProfile(profile, classToken)
+    if type(profile) ~= "table" then
+        return nil, "No BiS profile"
+    end
+    local safeName = SanitizeScaleName(profile.name or "BiS Profile")
+    safeName = safeName:gsub(":", " ")
+    local cls = (classToken and CLASS_PAWN_TO_TOKEN[classToken:upper()]) and classToken:upper() or (ns.class or "WARRIOR")
+    local lvl = (profile.targetLevel == 60) and 60 or 0
+
+    local parts = {
+        "Class=" .. cls,
+        "Level=" .. tostring(lvl),
+    }
+
+    local slots = type(profile.slots) == "table" and profile.slots or {}
+    local enchants = type(profile.enchants) == "table" and profile.enchants or {}
+
+    for i = 1, #BIS_SLOT_ORDER do
+        local invSlot = BIS_SLOT_ORDER[i]
+        local itemID = tonumber(slots[invSlot])
+        if itemID and itemID > 0 then
+            parts[#parts + 1] = ("S%d=%d"):format(invSlot, math.floor(itemID))
+        end
+        local ench = enchants[invSlot]
+        if ench ~= nil and ench ~= "" and ench ~= false then
+            parts[#parts + 1] = ("S%dE=%s"):format(invSlot, tostring(ench):gsub("[%s:%(%)%[%]]", ""))
+        end
+    end
+
+    if type(profile.recipes) == "table" then
+        local rIds = {}
+        for rID, flag in pairs(profile.recipes) do
+            local n = tonumber(rID)
+            if flag and n and n > 0 then
+                rIds[#rIds + 1] = math.floor(n)
+            end
+        end
+        if #rIds > 0 then
+            table.sort(rIds)
+            local rStr = {}
+            for i = 1, #rIds do
+                rStr[i] = tostring(rIds[i])
+            end
+            parts[#parts + 1] = "R=" .. table.concat(rStr, ",")
+        end
+    end
+
+    return ('( PawnDynamicBiS: v1: "%s": %s )'):format(safeName, table.concat(parts, ": "))
+end
+
+function ImportExport:DecodeBiSProfile(inputText)
+    if type(inputText) ~= "string" or ns.Trim(inputText) == "" then
+        return nil, "Empty input"
+    end
+    local cleaned = ns.Trim(inputText:gsub("[\r\n]+", " "))
+    local ver, name, body = cleaned:match('^%(%s*PawnDynamicBiS%s*:%s*v(%d+)%s*:%s*"([^"]+)"%s*:%s*(.-)%s*%)$')
+    ver = tonumber(ver)
+    if not ver or ver < 1 or ver > 1 or not name or name == "" or not body then
+        return nil, "Invalid PawnDynamicBiS string"
+    end
+
+    local result = {
+        name = SanitizeScaleName(name),
+        class = nil,
+        targetLevel = nil,
+        slots = {},
+        enchants = {},
+        recipes = {},
+    }
+
+    for token in body:gmatch("[^:]+") do
+        local k, v = token:match("^%s*([%a%d_]+)%s*=%s*(.-)%s*$")
+        if k and v and v ~= "" then
+            if k == "Class" then
+                local up = v:upper()
+                if CLASS_PAWN_TO_TOKEN[up] then
+                    result.class = up
+                end
+            elseif k == "Level" then
+                local lv = tonumber(v)
+                if lv == 60 then
+                    result.targetLevel = 60
+                end
+            elseif k == "R" then
+                for rTok in v:gmatch("[^,]+") do
+                    rTok = ns.Trim(rTok)
+                    if rTok ~= "" then
+                        result.recipes[#result.recipes + 1] = rTok
+                    end
+                end
+            else
+                local enchSlot = k:match("^S(%d+)E$")
+                local itemSlot = not enchSlot and k:match("^S(%d+)$") or nil
+                if enchSlot then
+                    result.enchants[tonumber(enchSlot)] = v
+                elseif itemSlot then
+                    result.slots[tonumber(itemSlot)] = v
+                end
+            end
+        end
+    end
+
+    return result, nil
 end

@@ -140,6 +140,16 @@ end
 Checklist.filterMode = "ALL"  -- "ALL" | "OPEN" | "EQUIP" | "RECIPES"
 Checklist.groupMode  = "SOURCE" -- "SOURCE" | "SLOT"
 
+local function GetSortMode()
+    return (ns.options and ns.options.checklistSortMode == "OPEN") and "OPEN" or "ALPHA"
+end
+
+local function SetSortMode(mode)
+    if ns.options then
+        ns.options.checklistSortMode = (mode == "OPEN") and "OPEN" or "ALPHA"
+    end
+end
+
 local function SaveGeometry(f)
     if not f or not ns.char then
         return
@@ -257,14 +267,14 @@ function Checklist:BuildFrame()
     end
     f.filterBtns = filterBtns
 
-    -- Toolbar Row 2: Grouping Buttons (2)
+    -- Toolbar Row 2: Grouping Buttons (2) + Sort Toggle (1)
     local groupDefs = {
         { key = "SOURCE", label = L["Group: Source"] },
         { key = "SLOT",   label = L["Group: Slot"] },
     }
     local groupBtns = {}
     for _, gd in ipairs(groupDefs) do
-        local b = CreateFlatButton(f, 140, 19, gd.label, function()
+        local b = CreateFlatButton(f, 120, 19, gd.label, function()
             Checklist.groupMode = gd.key
             Checklist:Refresh()
         end)
@@ -272,6 +282,22 @@ function Checklist:BuildFrame()
         groupBtns[#groupBtns + 1] = b
     end
     f.groupBtns = groupBtns
+
+    local sortBtn = CreateFlatButton(f, 110, 19, L["Sort: A-Z"], function()
+        local cur = GetSortMode()
+        SetSortMode(cur == "OPEN" and "ALPHA" or "OPEN")
+        Checklist:Refresh()
+    end)
+    sortBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:ClearLines()
+        GameTooltip:AddLine(L["Toggle group sorting: Alphabetical (A-Z) vs. Most open items first (completed groups at bottom)."], 0.85, 0.90, 0.96, true)
+        GameTooltip:Show()
+    end)
+    sortBtn:HookScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    f.sortBtn = sortBtn
 
     -- Missing PawnDynamic_Data Fallback Panel
     local missingBox = CreateFrame("Frame", nil, f)
@@ -467,14 +493,20 @@ function Checklist:LayoutStaticWidgets()
         FitText(b.text, fW - 6, 11)
     end
 
-    -- 2 group buttons
+    -- 2 group buttons + 1 sort toggle
     local gGap = 4
-    local gW = math.floor((usableW - gGap) / 2)
+    local gW = math.floor((usableW - 2 * gGap) / 3)
     for i, b in ipairs(f.groupBtns) do
         b:ClearAllPoints()
         b:SetSize(gW, 19)
         b:SetPoint("TOPLEFT", 8 + (i - 1) * (gW + gGap), -78)
         FitText(b.text, gW - 8, 10)
+    end
+    if f.sortBtn then
+        f.sortBtn:ClearAllPoints()
+        f.sortBtn:SetSize(usableW - 2 * (gW + gGap), 19)
+        f.sortBtn:SetPoint("TOPLEFT", 8 + 2 * (gW + gGap), -78)
+        FitText(f.sortBtn.text, (usableW - 2 * (gW + gGap)) - 8, 10)
     end
 
     if f.scrollContent then
@@ -637,7 +669,15 @@ function Checklist:Refresh()
     f.missingBox:Hide()
     f.scrollBox:Show()
 
-    local data = ns.BiSPlanner:GetChecklistData(self.filterMode, self.groupMode)
+    local sortMode = GetSortMode()
+    if f.sortBtn then
+        local sw = ns.PlainNumber(f.sortBtn:GetWidth(), 100)
+        f.sortBtn.text:SetText(sortMode == "OPEN" and L["Sort: Open"] or L["Sort: A-Z"])
+        FitText(f.sortBtn.text, sw - 8, 10)
+        f.sortBtn:SetSelected(sortMode == "OPEN", ACCENT)
+    end
+
+    local data = ns.BiSPlanner:GetChecklistData(self.filterMode, self.groupMode, sortMode)
     f.progressLabel:SetText((L["%d / %d Items · %d / %d Recipes"]):format(
         data.equipOwned or 0, data.equipTotal or 0,
         data.recipeOwned or 0, data.recipeTotal or 0
